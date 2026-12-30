@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname "$0")/.." && pwd -P)
+stage=development
+options=(--network=none)
+case ${1:-} in
+    --interactive)
+        shift
+        options+=(-i)
+        if [[ -t 0 && -t 1 ]]; then
+            options+=(-t)
+        fi
+        ;;
+    --update-lock)
+        if [[ ${FORGE_DIGEST_CONTAINER:-} == 1 ]]; then
+            echo 'Run make lock outside the offline development shell.' >&2
+            exit 2
+        fi
+        stage=tools
+        ;;
+    --desktop)
+        shift
+        stage=desktop
+        ;;
+esac
+if (( $# == 0 )); then
+    echo "Usage: $0 [--interactive] COMMAND [ARG ...]" >&2
+    exit 2
+fi
+
+if [[ -f /run/.containerenv && ${FORGE_DIGEST_CONTAINER:-} == 1 ]]; then
+    exec "$@"
+fi
+
+image=$(podman build --quiet --target "$stage" --tag "localhost/forge-digest-$stage" \
+    --file "$root/Containerfile.dev" "$root")
+if [[ $stage == tools ]]; then
+    # Only the public manifest is visible while resolving dependencies online.
+    lock=$(mktemp "$root/.Cargo.lock.XXXXXXXX")
+    trap 'rm -f -- "$lock"' EXIT
+    podman run --rm --userns=keep-id:uid=1000,gid=1000 --http-proxy=false \
+        --workdir /home/dev --volume "$root/Cargo.toml:/home/dev/Cargo.toml:ro,z" \
+        "$image" sh -ec 'cargo generate-lockfile && cat Cargo.lock' > "$lock"
+    chmod 644 "$lock"
+    mv -T -- "$lock" "$root/Cargo.lock"
+    exit 0
+fi
+
+exec podman run --rm --userns=keep-id:uid=1000,gid=1000 --http-proxy=false \
+    --volume "$root:/workspace:z" "${options[@]}" "$image" "$@"

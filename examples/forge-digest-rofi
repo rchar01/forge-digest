@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve the selected index against the same snapshot used to build the menu.
+items=$(forge-digest list --json)
+if [[ $items == '[]' ]]; then
+    exec rofi -e 'No unread forge activity.'
+fi
+
+rows=$(jq -r '.[] | [.account, .repository, .kind, .title] | @tsv' <<<"$items")
+index=$(rofi -dmenu -i -no-custom -no-markup-rows -format i -p 'Forge Digest' <<<"$rows") || exit 0
+[[ $index =~ ^[0-9]+$ ]] || exit 1
+url=$(jq -er --argjson i "$index" '.[$i].url | select(startswith("https://"))' <<<"$items")
+exec xdg-open "$url"

@@ -1,0 +1,4 @@
+*
+!Containerfile.dev
+!Cargo.toml
+!Cargo.lock

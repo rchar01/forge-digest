@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+for script in scripts/* examples/forge-digest-rofi tests/menu; do
+    bash -n "$script"
+    shellcheck "$script"
+done
+cargo fmt --all --check
+exec cargo clippy --locked --all-targets -- -D warnings

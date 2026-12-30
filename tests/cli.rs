@@ -1,0 +1,166 @@
+use std::fs;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+use std::path::Path;
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+use tempfile::{TempDir, tempdir};
+
+fn private_home() -> TempDir {
+    let home = tempdir().unwrap();
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    home
+}
+
+fn run(home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_forge-digest"))
+        .env_clear()
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join("settings"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn output(home: &Path, args: &[&str]) -> String {
+    let response = run(home, args);
+    assert!(
+        response.status.success(),
+        "{}",
+        String::from_utf8_lossy(&response.stderr)
+    );
+    String::from_utf8(response.stdout).unwrap()
+}
+
+fn json_output(home: &Path, args: &[&str]) -> Value {
+    serde_json::from_str(&output(home, args)).unwrap()
+}
+
+#[test]
+fn demo_and_local_reads_do_not_require_accounts_or_create_state() {
+    let home = tempdir().unwrap();
+    let path = home.path();
+    assert!(output(path, &["demo"]).contains("3 merged (34 commits)"));
+    assert_eq!(json_output(path, &["list", "--json"]), json!([]));
+    assert_eq!(
+        json_output(path, &["status", "--json"]),
+        json!({"unread":0, "summary":""})
+    );
+    assert_eq!(fs::read_dir(path).unwrap().count(), 0);
+    assert_eq!(run(path, &["invalid"]).status.code(), Some(2));
+}
+
+#[test]
+fn list_status_and_clear_share_the_xdg_snapshot_and_preserve_checkpoints() {
+    let home = tempdir().unwrap();
+    let path = home.path();
+    output(path, &["clear"]);
+    let state = path.join("state/forge-digest/state.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    snapshot["unread"] = json!([{
+        "kind":"issue", "id":"7", "title":"Docs", "account":"work",
+        "repository":"team/project", "url":"https://example.org/team/project/issues/7"
+    }]);
+    snapshot["cursors"] = json!({"checkpoint":{"Head":"previous"}});
+    fs::write(&state, snapshot.to_string()).unwrap();
+    assert_eq!(json_output(path, &["list", "--json"]), snapshot["unread"]);
+    assert!(output(path, &["list"]).contains("New issue: Docs"));
+    assert_eq!(
+        json_output(path, &["status", "--json"]),
+        json!({"unread":1, "summary":"work · team/project\n1 new issue"})
+    );
+    assert_eq!(output(path, &["clear"]), "Cleared 1 local item.\n");
+    let cleared: Value = serde_json::from_slice(&fs::read(state).unwrap()).unwrap();
+    assert_eq!(cleared["cursors"], snapshot["cursors"]);
+    assert_eq!(cleared["unread"], json!([]));
+}
+
+#[test]
+fn authentication_errors_are_local_and_redacted() {
+    let home = private_home();
+    let path = home.path();
+    let config = path.join("settings/forge-digest/config.toml");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(config.parent().unwrap())
+        .unwrap();
+    fs::write(
+        &config,
+        "[[accounts]]\nprovider='github'\ntoken_file='~/private/token'",
+    )
+    .unwrap();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+    let dir = path.join("private");
+    fs::create_dir(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let token = dir.join("token");
+    fs::write(&token, "PRIVATE-FIXTURE\nsecond line").unwrap();
+    fs::set_permissions(&token, fs::Permissions::from_mode(0o600)).unwrap();
+    let result = run(path, &["check", "--no-notify"]);
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        result.stdout.is_empty(),
+        "a failed scan cannot confirm inactivity"
+    );
+    assert!(stderr.contains("token_file"), "{stderr}");
+    assert!(!stderr.contains("PRIVATE-FIXTURE"));
+    let state = fs::read_to_string(path.join("state/forge-digest/state.json")).unwrap();
+    assert!(!state.contains("PRIVATE-FIXTURE"));
+}
+
+#[test]
+fn config_cannot_delegate_credentials_to_a_writable_or_linked_file() {
+    let home = private_home();
+    let path = home.path();
+    let settings = path.join("config.toml");
+    fs::write(
+        &settings,
+        "[[accounts]]\nprovider='gitlab'\ntoken_file='/unused'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&settings, fs::Permissions::from_mode(0o666)).unwrap();
+    let args = ["check", "--config", settings.to_str().unwrap()];
+    let result = run(path, &args);
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("authenticated configuration")
+    );
+    fs::set_permissions(&settings, fs::Permissions::from_mode(0o600)).unwrap();
+    let link = path.join("link");
+    symlink(settings, &link).unwrap();
+    let result = run(path, &["check", "--config", link.to_str().unwrap()]);
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("regular configuration file")
+    );
+    assert!(!path.join("state").exists());
+}
+
+#[test]
+fn corrupt_state_never_gets_overwritten_by_clear() {
+    let home = tempdir().unwrap();
+    let path = home.path();
+    let state_dir = path.join("other");
+    let args = ["--state-dir", state_dir.to_str().unwrap(), "clear"];
+    output(path, &args);
+    let state = state_dir.join("state.json");
+    fs::write(&state, "invalid PRIVATE-FIXTURE").unwrap();
+    let result = run(path, &args);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        !String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("PRIVATE-FIXTURE")
+    );
+    assert_eq!(
+        fs::read_to_string(state).unwrap(),
+        "invalid PRIVATE-FIXTURE"
+    );
+}

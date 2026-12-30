@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+
+if [ ! -f /run/.containerenv ] || [ "${FORGE_DIGEST_CONTAINER:-}" != 1 ]; then
+    echo 'Use make test-desktop to run this inside Podman.' >&2
+    exit 2
+fi
+
+cd /workspace
+if [ "${1:-}" = compositor ]; then
+    echo "$$" > "$XDG_RUNTIME_DIR/sway.pid"
+    exec sway -c "$XDG_RUNTIME_DIR/sway.conf"
+fi
+if [ "${1:-}" = session ]; then
+    trap 'kill -TERM "$(cat "$XDG_RUNTIME_DIR/sway.pid")"' EXIT
+    mako --config=/dev/null --default-timeout=0 &
+    gdbus wait --session --timeout=10 org.freedesktop.Notifications
+    ./target/debug/forge-digest demo --notify
+    makoctl list > "$XDG_RUNTIME_DIR/list"
+    cat "$XDG_RUNTIME_DIR/list"
+    test "$(grep -c 'Forge activity' "$XDG_RUNTIME_DIR/list")" = 1
+    grep -Fq 'Urgency: normal' "$XDG_RUNTIME_DIR/list"
+    gdbus call --session --dest org.freedesktop.Notifications \
+        --object-path /fr/emersion/Mako --method fr.emersion.Mako.ListNotifications \
+        > "$XDG_RUNTIME_DIR/notifications"
+    cat "$XDG_RUNTIME_DIR/notifications"
+    grep -Fq '3 merged (34 commits)' "$XDG_RUNTIME_DIR/notifications"
+    grep -Fq '1 review request' "$XDG_RUNTIME_DIR/notifications"
+    touch "$XDG_RUNTIME_DIR/passed"
+    exit 0
+fi
+
+cargo build --locked
+XDG_RUNTIME_DIR=$(mktemp -d)
+export XDG_RUNTIME_DIR WLR_BACKENDS=headless WLR_RENDERER=pixman LANG=C.UTF-8
+./tests/menu
+printf '%s\n' 'xwayland disable' 'swaybg_command -' 'exec /workspace/scripts/test-desktop session' \
+    > "$XDG_RUNTIME_DIR/sway.conf"
+timeout 30s dbus-run-session -- ./scripts/test-desktop compositor
+test -f "$XDG_RUNTIME_DIR/passed"

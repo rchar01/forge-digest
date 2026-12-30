@@ -1,0 +1,27 @@
+FROM docker.io/library/rust:1.100.1-trixie AS tools
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends make shellcheck \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup component add clippy rustfmt \
+    && useradd --create-home --uid 1000 --shell /bin/bash dev
+
+ENV FORGE_DIGEST_CONTAINER=1 CARGO_HOME=/home/dev/.cargo
+USER dev
+WORKDIR /workspace
+
+FROM tools AS development
+
+# Cache dependencies independently of the source tree mounted at runtime.
+COPY --chown=dev:dev Cargo.toml Cargo.lock /home/dev/deps/
+RUN cargo fetch --locked --manifest-path /home/dev/deps/Cargo.toml \
+    --target "$(rustc -vV | sed -n 's/^host: //p')"
+ENV CARGO_NET_OFFLINE=true
+
+FROM development AS desktop
+USER root
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        dbus-daemon fonts-dejavu-core jq mako-notifier sway \
+    && rm -rf /var/lib/apt/lists/*
+USER dev

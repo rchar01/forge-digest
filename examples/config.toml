@@ -1,0 +1,30 @@
+# Public projects work without credentials. Replace these with your own picks.
+interval = 300
+
+[notifications]
+enabled = true
+group_by = "repository"  # or "account"
+issues = true
+merges = true            # includes commits from merged requests
+commits = false          # also track the default branch separately
+releases = true
+mentions = true
+
+[[accounts]]
+provider = "github"
+repositories = ["cli/cli"]
+# token_file = "~/.config/secrets/forge-digest/github"
+# inbox = true
+
+[[accounts]]
+provider = "forgejo"
+url = "https://codeberg.org"
+repositories = ["forgejo/forgejo"]
+# token_file = "~/.config/secrets/forge-digest/codeberg"
+# inbox = true
+
+[[accounts]]
+provider = "gitlab"
+repositories = ["gitlab-org/cli"]
+# token_file = "~/.config/secrets/forge-digest/gitlab"
+# inbox = true

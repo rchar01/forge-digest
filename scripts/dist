@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+./scripts/build
+host=$(rustc -vV | sed -n 's/^host: //p')
+case "$host" in
+    *-linux-*) ;;
+    *) echo "Unsupported build host: $host" >&2; exit 1 ;;
+esac
+name="forge-digest-$host"
+if [ -L dist ]; then
+    echo 'Refusing to write through a dist/ symlink.' >&2
+    exit 1
+fi
+mkdir -p dist
+tmp=$(mktemp -d dist/.build.XXXXXXXX)
+trap 'rm -f -- "$tmp/$name" "$tmp/$name.sha256"; rmdir -- "$tmp"' EXIT
+install -m 0755 target/release/forge-digest "$tmp/$name"
+(cd "$tmp" && sha256sum "$name" > "$name.sha256")
+mv -T -- "$tmp/$name" "dist/$name"
+mv -T -- "$tmp/$name.sha256" "dist/$name.sha256"
+(cd dist && sha256sum --check "$name.sha256")

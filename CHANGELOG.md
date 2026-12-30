@@ -1,0 +1,18 @@
+# Forge Digest Changelog
+
+## Unreleased
+
+### Added
+
+- `check` and `watch` for read-only GitHub, Forgejo and GitLab polling.
+  Repository feeds cover new issues, merged requests, releases and optional
+  default-branch commits.
+- Grouped desktop notifications with per-repository commit deduplication
+  and an offline `demo` command.
+- A private local inbox with per-source checkpoints, resumable pagination,
+  rate-limit handling, `list` and `status` JSON output, and a local-only
+  `clear` command.
+- [Configuration and desktop examples](examples/README.md) for systemd,
+  Waybar and Rofi.
+- A Podman development environment, offline tests, headless Mako checks
+  and a `make dist` target for Linux binaries and checksums.

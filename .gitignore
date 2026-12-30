@@ -1,0 +1,12 @@
+/target/
+/dist/
+/config.toml
+/config.local.toml
+/.config/
+/secrets/
+/state.json
+/write.lock
+/.Cargo.lock.*
+/.env
+/.env.*
+*.token

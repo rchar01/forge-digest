@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Check the example commands without opening a browser or an interactive menu.
+umask 077
+work=$(mktemp -d)
+export PATH="$PWD/target/debug:$work:$PATH" XDG_STATE_HOME="$work/state"
+bar=$(jq -er '.["custom/forge-digest"].exec' examples/waybar.jsonc)
+sh -c "$bar" | jq -e '.text == ""' >/dev/null
+forge-digest clear >/dev/null
+state="$XDG_STATE_HOME/forge-digest/state.json"
+jq '.unread = [
+    {account:"work",repository:"demo/api",kind:"issue",id:"1",
+     title:"Untrusted\ntext",url:"https://example.org/demo/api/issues/1"},
+    {account:"work",repository:"demo/api",kind:"review",id:"2",
+     title:"Review docs",url:"https://example.org/demo/api/pull/2"}
+]' "$state" > "$work/data"
+mv "$work/data" "$state"
+sh -c "$bar" | jq -e '.text == "Forge 2" and (.tooltip | contains("1 review request"))' >/dev/null
+
+cat > "$work/rofi" <<'STUB'
+#!/bin/sh
+test "$(wc -l)" -eq 2 || exit 1
+echo 1
+STUB
+cat > "$work/xdg-open" <<'STUB'
+#!/bin/sh
+test "$#" -eq 1 || exit 1
+echo "$1"
+STUB
+chmod +x "$work/rofi" "$work/xdg-open"
+selection=$(examples/forge-digest-rofi)
+test "$selection" = 'https://example.org/demo/api/pull/2'
