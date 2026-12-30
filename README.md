@@ -10,6 +10,25 @@ Forge Digest groups activity from GitHub, Codeberg, other Forgejo sites and
 GitLab into one Linux desktop notification per check. Read the details later
 with `forge-digest list`.
 
+[Documentation](docs/reference.md) · [News](NEWS.md) · [Changelog](CHANGELOG.md) · [Artwork](assets/brand/README.md)
+
+## Requirements
+
+Building on Linux requires Bash, GNU Make and rootless Podman. The first
+build downloads the toolchain and dependencies. The x86-64 binary runs
+outside Podman with glibc 2.38+ and `libgcc_s`.
+
+## Quick Start
+
+From the repository root, build Forge Digest and run the offline demo:
+
+```sh
+make build
+./target/release/forge-digest demo
+```
+
+The demo prints this digest:
+
 ```text
 codeberg.org · team/editor
 3 merged (34 commits)
@@ -18,22 +37,8 @@ github.com · team/docs
 1 review request
 ```
 
-This project is hosted on both [Codeberg](https://codeberg.org/rch/forge-digest)
-and [GitHub](https://github.com/rchar01/forge-digest), with Codeberg as the
-primary repository. Issues and pull requests are welcome on either platform.
-
-## Quick Start
-
-From the checkout on Linux, build with Bash, GNU Make and rootless Podman.
-The first build downloads the toolchain and dependencies.
-
-```sh
-make build
-./target/release/forge-digest demo
-```
-
-`demo` works offline. Add `--notify` to test a desktop popup through D-Bus
-with a notification daemon such as Mako.
+Add `--notify` to test a desktop popup through D-Bus with a notification
+daemon such as Mako.
 
 Try three public repositories without a token, using a separate inbox:
 
@@ -47,10 +52,12 @@ example="$HOME/.local/state/forge-digest-example"
 The first successful check of each source is quiet. Run it again later to
 see new activity.
 
-## Install for Your Account
+<a id="install-for-your-account"></a>
 
-The x86-64 binary runs outside Podman with glibc 2.38+ and `libgcc_s`.
-This replaces the executable and keeps any existing configuration.
+## Installation
+
+Install Forge Digest for your account. This replaces the executable and
+keeps any existing configuration.
 
 ```sh
 install -Dm755 target/release/forge-digest "$HOME/.local/bin/forge-digest"
@@ -134,4 +141,10 @@ make shell         # Development container at /workspace
 The development container mounts the checkout read-write. Keep credentials
 outside it. Run `make lock` on the host and review `Cargo.lock` before committing.
 
-[News](NEWS.md) · [Changelog](CHANGELOG.md) · [Artwork](assets/brand/README.md) · [MIT License](LICENSE)
+This project is hosted on both [Codeberg](https://codeberg.org/rch/forge-digest)
+and [GitHub](https://github.com/rchar01/forge-digest), with Codeberg as the
+primary repository. Issues and pull requests are welcome on either platform.
+
+## License
+
+[MIT License](LICENSE)
