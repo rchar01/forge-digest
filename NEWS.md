@@ -1,6 +1,6 @@
 # Forge Digest News
 
-## Unreleased
+## 0.1.0 — 2026-12-30
 
 Follow projects on GitHub, Codeberg, other Forgejo sites and GitLab. One
 desktop notification groups new issues, releases, merged requests and their

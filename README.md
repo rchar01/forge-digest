@@ -22,8 +22,12 @@ The Rust executable uses HTTPS GET requests and the standard desktop
 notification service over D-Bus. You can also use it from a terminal with
 notifications disabled. Waybar, Rofi and systemd are optional.
 
-See [News](NEWS.md) for highlights and the [changelog](CHANGELOG.md) for
-implementation changes.
+Forge Digest is hosted on [GitHub](https://github.com/rchar01/forge-digest).
+[Issues](https://github.com/rchar01/forge-digest/issues) and
+[pull requests](https://github.com/rchar01/forge-digest/pulls) are welcome.
+
+See [Releases](https://github.com/rchar01/forge-digest/releases) for downloads,
+[News](NEWS.md) for highlights and the [changelog](CHANGELOG.md) for details.
 
 ## Quick Start
 

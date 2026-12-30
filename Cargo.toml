@@ -3,6 +3,7 @@ name = "forge-digest"
 version = "0.1.0"
 edition = "2024"
 description = "Grouped desktop notifications for GitHub, Forgejo and GitLab"
+repository = "https://github.com/rchar01/forge-digest"
 license = "MIT"
 readme = "README.md"
 categories = ["command-line-utilities", "development-tools"]
