@@ -1,0 +1,65 @@
+/*
+ * Forge Digest — Merge Bell
+ *
+ * Two Git branches meet at a single orange clapper. The bell represents
+ * the one notification a developer receives for activity across forges.
+ *
+ * Canvas and scale
+ * Use a 512 × 512 square, transparent for the README or filled with
+ * --color-bg-light for a forge avatar. Including the stroke, the mark
+ * is 410 px tall (80%). Keep the flared rim inside a circular crop.
+ *
+ * Positioning
+ * Align the crown, branch junction and clapper on x = 256. Shift the
+ * silhouette up 10 px to balance the wide rim and clapper. This leaves
+ * 41 px above the crown and 61 px below the clapper.
+ *
+ * Shape and strokes
+ * A semicircular dome flares into a flat rim at y = 370. Place two
+ * open nodes 64 px either side of the center. Curve both branches into
+ * one stem at y = 284. The clapper covers the stem in front of the rim.
+ * Round all caps and joins. Scale the line widths with the drawing.
+ *
+ * Color and depth
+ * Use Dev Skill Catalog's ivory, warm gray and charcoal with its light
+ * background. Reserve ember orange for the clapper. Its size and position
+ * distinguish it in grayscale. Use flat fills with no shadows or gradients.
+ *
+ * Typography and readability
+ * Keep the project name in the surrounding text. At 32 and 64 px the bell,
+ * two open nodes and single clapper should remain distinct. At 128, 160,
+ * 256 and 512 px check the rounded bends and the crown above the dome.
+ * Keep the same geometry in both exports. Leave the node centers open
+ * and the clapper fully visible.
+ */
+
+:root {
+  /* Shared palette and Forge Digest accent */
+  --color-bg-light: #F6F6F7;
+  --color-bell: #F5F1E8;
+  --color-crown: #DDD8CD;
+  --color-foreground: #30313D;
+  --color-border: var(--color-foreground);
+  --color-clapper: #F29B52;
+
+  /* Outlines and Git branches */
+  --stroke-primary: 18px;
+  --stroke-branch: 20px;
+  --stroke-linecap: round;
+  --stroke-linejoin: round;
+  --radius-crown: 32px;
+  --radius-dome: 140px;
+  --radius-node: 24px;
+  --radius-clapper: 56px;
+
+  /* Measurements on the 512 px canvas */
+  --size-avatar: 512px;
+  --size-icon-long-side: 410px;
+  --spacing-icon-end: calc((var(--size-avatar) - var(--size-icon-long-side)) / 2);
+  --offset-y: -10px;
+  --spacing-nodes: 128px;
+  --node-y: 184px;
+  --junction-y: 284px;
+  --rim-y: 370px;
+  --clapper-y: 386px;
+}

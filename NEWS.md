@@ -16,3 +16,6 @@ to revisit items after a popup expires and `forge-digest clear` to empty
 the local inbox without changing the read status on any forge. The
 [desktop examples](examples/README.md) show how to read the same inbox
 from Waybar and Rofi.
+
+For custom desktop launchers, the [Merge Bell icon](assets/brand/README.md)
+is available as an SVG or a 512 × 512 PNG.

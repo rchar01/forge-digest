@@ -16,3 +16,5 @@
   Waybar and Rofi.
 - A Podman development environment, offline tests, headless Mako checks
   and a `make dist` target for Linux binaries and checksums.
+- [Merge Bell artwork](assets/brand/README.md) for the README and forge
+  avatar, with an editable SVG, a CSS specification and two PNG exports.

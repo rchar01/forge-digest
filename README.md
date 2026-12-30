@@ -1,4 +1,10 @@
+<div align="center">
+  <img src="assets/brand/forge-digest-forge-avatar-transparent-512.png" width="160" alt="">
+</div>
+
 # Forge Digest
+
+*Many forges. One digest.*
 
 Follow GitHub, Codeberg, other Forgejo instances and GitLab from a Linux
 desktop. Forge Digest groups changes into one notification per check. Open
@@ -241,4 +247,5 @@ a matching `.sha256` file to `dist/` for attaching to a forge release.
 
 ## License
 
-Forge Digest is licensed under the [MIT License](LICENSE).
+Forge Digest and its [artwork](assets/brand/README.md) are licensed under
+the [MIT License](LICENSE).

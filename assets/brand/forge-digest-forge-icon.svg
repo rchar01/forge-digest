@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"
+     viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Forge Digest</title>
+  <desc id="description">Two Git branches inside an ivory bell merge into
+    a single orange clapper.</desc>
+  <g stroke="#30313D" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+    <circle id="crown" cx="256" cy="82" r="32" fill="#DDD8CD"/>
+    <path id="bell" fill="#F5F1E8"
+          d="M116 222 A140 140 0 0 1 396 222 V240
+             C396 279 408 301 435 327 C451 343 440 370 417 370
+             H95 C72 370 61 343 77 327 C104 301 116 279 116 240 Z"/>
+    <path id="branches" stroke-width="20" fill="none"
+          d="M192 184 V224 C192 258 256 244 256 284 V386
+             M320 184 V224 C320 258 256 244 256 284"/>
+    <g id="nodes" fill="#F5F1E8">
+      <circle cx="192" cy="184" r="24"/>
+      <circle cx="320" cy="184" r="24"/>
+    </g>
+    <circle id="clapper" cx="256" cy="386" r="56" fill="#F29B52"/>
+  </g>
+</svg>
