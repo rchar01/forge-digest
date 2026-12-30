@@ -1,0 +1,13 @@
+[Unit]
+Description=Check for forge activity every five minutes
+PartOf=graphical-session.target
+Conflicts=forge-digest.service
+After=graphical-session-pre.target forge-digest.service
+
+[Timer]
+OnActiveSec=1s
+OnUnitInactiveSec=5min
+AccuracySec=1s
+
+[Install]
+WantedBy=graphical-session.target

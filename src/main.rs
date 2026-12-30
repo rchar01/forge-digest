@@ -1,5 +1,6 @@
 mod activity;
 mod config;
+mod credential;
 mod digest;
 mod http;
 mod poll;

@@ -10,7 +10,7 @@ use ureq::http::{HeaderMap, HeaderValue, Request};
 use url::Url;
 
 use crate::config::{Account, Provider};
-use crate::state::read_token;
+use crate::credential::Credential;
 
 pub struct Page {
     pub rows: Vec<Value>,
@@ -39,11 +39,10 @@ pub struct Client<'a> {
 impl<'a> Client<'a> {
     pub fn new(account: &'a Account) -> Result<Self> {
         let token = account
-            .token_file
-            .as_deref()
-            .map(read_token)
-            .transpose()
-            .context("cannot read token_file")?;
+            .credential
+            .as_ref()
+            .map(Credential::read)
+            .transpose()?;
         let agent = Agent::config_builder()
             .https_only(true)
             .max_redirects(0)
@@ -153,7 +152,7 @@ impl Fetch for Client<'_> {
             300..=399 => bail!("redirect refused; check the configured forge URL"),
             401 => {
                 self.unauthorized = true;
-                bail!("HTTP 401: check token_file");
+                bail!("HTTP 401: check the configured token");
             }
             403 | 429 if self.retry_after.is_some() => bail!("HTTP {status}: rate limit reached"),
             403 | 404 => bail!("HTTP {status}: check access, repository and token scopes"),

@@ -11,6 +11,13 @@ Try `forge-digest demo` without an account. Add `--notify` to test your
 desktop. The [Quick Start](README.md#quick-start) walks through a first
 check against public repositories.
 
+Keep private tokens in [Pass](README.md#private-accounts) with `pass_entry`.
+When a key is locked, Forge Digest skips that account without prompting.
+Unlock it to resume on the next check.
+
+Choose the built-in `watch` loop or a [systemd user timer](examples/README.md#systemd-user-timer).
+The timer runs `check` and lets it exit, freeing memory between checks.
+
 The first successful check of each source is quiet. Use `forge-digest list`
 to revisit items after a popup expires and `forge-digest clear` to empty
 the local inbox without changing the read status on any forge. The

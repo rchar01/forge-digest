@@ -74,8 +74,17 @@ forge-digest check
 forge-digest watch
 ```
 
-`watch` checks immediately and then waits five minutes between checks by
-default. Stop with `Ctrl+C`. Restart it after editing the configuration.
+`check` runs once and exits. For repeated checks, choose **one** schedule
+per inbox. Neither command enables autostart.
+
+- **Built-in `watch`:** Checks immediately, then sleeps between checks
+  (five minutes by default). Stop it with `Ctrl+C`. Restart it after
+  editing the configuration.
+- **[Systemd user timer](examples/README.md#systemd-user-timer):** Runs
+  `check` shortly after activation and five minutes after each run ends.
+  Each run reads the configuration again. No Forge Digest process stays
+  in memory between runs.
+
 See [Desktop Integration](examples/README.md) to start it at login, show
 the unread count in Waybar or open items from Rofi.
 
@@ -105,12 +114,13 @@ repositories = ["forgejo/forgejo"]
 provider = "gitlab"
 name = "work"
 url = "https://gitlab.example.org"
-token_file = "~/.config/secrets/forge-digest/work"
+pass_entry = "gitlab/forge-digest-work"
 inbox = true
 repositories = ["group/subgroup/project"]
 ```
 
-- `interval` is in seconds, from 60 through 86400. `group_by` accepts
+- `interval` sets the delay for `watch` in seconds, from 60 through 86400.
+  The systemd timer has its own schedule. `group_by` accepts
   `repository` or `account`. `enabled = false` disables popups while retaining
   local activity. The other notification settings select which events to collect.
 - Repeat `[[accounts]]` for each connection. `provider` accepts `github`,
@@ -123,18 +133,51 @@ repositories = ["group/subgroup/project"]
   default-branch tracking. Use `owner/repo` or a GitLab project path with
   all subgroups. Omit the list to follow only your personal inbox.
 - `inbox = true` collects the **whole account inbox**, including projects
-  outside `repositories`. It requires `token_file`. With repositories
-  selected, the inbox defaults to off. With only a token, it defaults to on.
+  outside `repositories`. It requires `pass_entry` or `token_file`. With
+  repositories selected, the inbox defaults to off. With only a token,
+  it defaults to on.
 - `mentions = false` filters inbox entries identified as mentions. GitHub
   reports a thread reason and GitLab reports a to-do action. Forgejo does
   not supply a mention reason, so its threads appear as notifications.
 
 ### Private Accounts
 
-Use a separate, minimally scoped token for each account. Put one token on
-one line in a regular file you own, mode `0600`, in a directory you own,
-mode `0700`. Use an absolute `token_file` path or a path starting with `~/`.
-Keep credentials outside the checkout. Never put a token in the URL or TOML.
+Public repositories need no token. For private access, use a separate,
+minimally scoped token for each account. Keep the token itself out of
+URLs, TOML, shell history and the checkout.
+
+Use **[Pass](https://www.passwordstore.org/)** to keep the token encrypted
+without a separate plaintext file. For the `work` account above, run these
+commands in an initialized, open store. Enter only the token at the hidden
+prompts. The second command lets GnuPG prompt you to unlock the key while
+discarding the decrypted output.
+
+```sh
+pass insert gitlab/forge-digest-work
+pass show -- gitlab/forge-digest-work >/dev/null
+```
+
+Set `pass_entry` to the relative entry name without `.gpg`. Use ASCII
+letters, digits, `.`, `_` and `-` in slash-separated components. Avoid
+a leading dash, `.` or `..` components and sensitive names: the entry name
+appears in the configuration and the `pass` command line. Each entry must
+contain a single token line without spaces or notes.
+
+Forge Digest runs `pass show` once per account it polls, with a ten-second
+timeout. It requires `pass` and GnuPG on a trusted `PATH` and a running
+GPG agent. It uses `PASSWORD_STORE_DIR` and `GNUPGHOME` if set and supplies
+its own noninteractive `PASSWORD_STORE_GPG_OPTS`. It never opens a closed
+store or asks for a passphrase. If the key locks or the lookup fails, it
+skips that account, keeps its checkpoints and continues with the others.
+Open the store if necessary and repeat the `pass show` command above to
+unlock the key. Both schedules retry on the next check. Polling can refresh
+the agent's idle timeout; its maximum cache lifetime still applies.
+
+Alternatively, set `token_file = "~/.config/secrets/forge-digest/work"`
+**instead of** `pass_entry`. Forge Digest rereads this plaintext file on
+each poll. Use an absolute path or one starting with `~/`, with one token
+on one line in a regular file you own (`0600`) inside a directory you own
+(`0700`). Locking Pass leaves this file readable.
 
 | Provider | Personal inbox | Selected repositories |
 | --- | --- | --- |

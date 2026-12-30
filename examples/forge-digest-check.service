@@ -1,0 +1,12 @@
+[Unit]
+Description=Check for forge activity once
+PartOf=forge-digest-check.timer
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/forge-digest check
+# A manual check can print private repository names and activity.
+StandardOutput=null
+StandardError=null
+UMask=0077
+NoNewPrivileges=yes

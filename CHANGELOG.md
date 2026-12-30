@@ -18,3 +18,8 @@
   and a `make dist` target for Linux binaries and checksums.
 - [Merge Bell artwork](assets/brand/README.md) for the README and forge
   avatar, with an editable SVG, a CSS specification and two PNG exports.
+- [`pass_entry`](README.md#private-accounts) for noninteractive Pass
+  lookups with a timeout and per-account retries. Existing `token_file`
+  configurations still work.
+- An optional [systemd user timer](examples/README.md#systemd-user-timer)
+  and one-shot service that run `check` five minutes after each run ends.

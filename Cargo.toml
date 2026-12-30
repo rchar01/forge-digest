@@ -10,7 +10,8 @@ include = [
     "src/**/*.rs", "tests/cli.rs", "LICENSE", "README.md", "NEWS.md", "CHANGELOG.md",
     "assets/brand/README.md", "assets/brand/*.svg", "assets/brand/*.css", "assets/brand/*.png",
     "examples/README.md", "examples/config.toml", "examples/forge-digest-rofi",
-    "examples/forge-digest.service", "examples/waybar.jsonc",
+    "examples/forge-digest.service", "examples/forge-digest-check.service",
+    "examples/forge-digest-check.timer", "examples/waybar.jsonc",
 ]
 
 [[bin]]

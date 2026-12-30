@@ -10,6 +10,8 @@ use rustix::process::geteuid;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::credential::Credential;
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
@@ -68,6 +70,7 @@ struct AccountSettings {
     name: Option<String>,
     url: Option<String>,
     token_file: Option<PathBuf>,
+    pass_entry: Option<String>,
     inbox: Option<bool>,
     #[serde(default)]
     repositories: Vec<String>,
@@ -84,7 +87,7 @@ pub struct Account {
     pub name: String,
     pub site: Url,
     pub api: Url,
-    pub token_file: Option<PathBuf>,
+    pub credential: Option<Credential>,
     pub inbox: bool,
     pub repositories: Vec<String>,
 }
@@ -160,15 +163,26 @@ impl Account {
             valid_segment(&name) && name.len() <= 100,
             "use letters, digits, dot, dash or underscore for the account name"
         );
-        let token_file = raw.token_file.map(token_path).transpose()?;
+        let credential = match (raw.token_file, raw.pass_entry) {
+            (None, None) => None,
+            (Some(path), None) => Some(Credential::File(token_path(path)?)),
+            (None, Some(entry)) => {
+                ensure!(
+                    !entry.starts_with('-') && entry.split('/').all(valid_segment),
+                    "pass_entry must be a relative Pass name using letters, digits, dot, dash, underscore or slash"
+                );
+                Some(Credential::Pass(entry))
+            }
+            (Some(_), Some(_)) => bail!("choose either pass_entry or token_file for one account"),
+        };
         // A repository token does not imply consent to collect unrelated
         // activity from the account-wide inbox.
         let inbox = raw
             .inbox
-            .unwrap_or(token_file.is_some() && raw.repositories.is_empty());
+            .unwrap_or(credential.is_some() && raw.repositories.is_empty());
         ensure!(
-            !inbox || token_file.is_some(),
-            "{name}: inbox requires token_file"
+            !inbox || credential.is_some(),
+            "{name}: inbox requires pass_entry or token_file"
         );
         ensure!(
             inbox || !raw.repositories.is_empty(),
@@ -187,7 +201,7 @@ impl Account {
             name,
             site,
             api,
-            token_file,
+            credential,
             inbox,
             repositories: raw.repositories,
         })
@@ -206,7 +220,7 @@ impl Config {
         let mut text = String::new();
         file.read_to_string(&mut text)?;
         let config = Self::parse(&text)?;
-        if config.accounts.iter().any(|a| a.token_file.is_some()) {
+        if config.accounts.iter().any(|a| a.credential.is_some()) {
             trusted_config(&path, &file.metadata()?)?;
         }
         Ok(config)
@@ -284,7 +298,7 @@ mod tests {
         let cfg = Config::parse(include_str!("../examples/config.toml")).unwrap();
         assert_eq!(cfg.accounts.len(), 3);
         for account in cfg.accounts {
-            assert!(account.token_file.is_none());
+            assert!(account.credential.is_none());
             assert!(!account.inbox);
             assert_eq!(account.sources(&cfg.notifications).len(), 3);
         }
@@ -313,6 +327,18 @@ mod tests {
     }
 
     #[test]
+    fn pass_uses_the_same_inbox_defaults_as_token_files() {
+        let text = "[[accounts]]\nprovider='github'\npass_entry='github/forge-digest'";
+        let config = Config::parse(text).unwrap();
+        assert!(config.accounts[0].inbox);
+        assert!(
+            matches!(&config.accounts[0].credential, Some(Credential::Pass(name)) if name == "github/forge-digest")
+        );
+        let config = Config::parse(&format!("{text}\nrepositories=['a/b']")).unwrap();
+        assert!(!config.accounts[0].inbox);
+    }
+
+    #[test]
     fn rejects_ambiguous_destinations_and_tokens() {
         for url in [
             "http://example.org",
@@ -329,6 +355,14 @@ mod tests {
             "inbox=true",
             "inbox=false",
             "token_file='relative'",
+            "token_file='/unused'\npass_entry='github/forge-digest'",
+            "pass_entry=''",
+            "pass_entry='/absolute'",
+            "pass_entry='-c'",
+            "pass_entry='github/../other'",
+            "pass_entry='github//token'",
+            "pass_entry='github/'",
+            "pass_entry='$(PRIVATE)'",
             "repositories=['a/..']",
             "repositories=['/a/b']",
             "repositories=['a/b?c']",

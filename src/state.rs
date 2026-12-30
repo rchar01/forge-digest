@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::{DirBuilder, File, OpenOptions};
-use std::io::{BufReader, ErrorKind, Read, Write};
+use std::io::{BufReader, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -93,17 +93,9 @@ fn private_file(path: &Path, create: bool) -> Result<File> {
     Ok(file)
 }
 
-pub fn read_token(path: &Path) -> Result<String> {
+pub fn open_token_file(path: &Path) -> Result<File> {
     private_dir(path.parent().context("missing token directory")?)?;
-    let file = private_file(path, false)?;
-    let mut text = String::new();
-    file.take(8193).read_to_string(&mut text)?;
-    let token = text.trim_end_matches(['\n', '\r']);
-    ensure!(
-        text.len() <= 8192 && !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()),
-        "token_file must contain one token on a single line"
-    );
-    Ok(token.to_owned())
+    private_file(path, false)
 }
 
 pub struct Store(pub PathBuf);
@@ -181,13 +173,19 @@ mod tests {
 
     #[test]
     fn tokens_must_be_private_regular_single_line_files() {
+        let read_token = |path: &Path| crate::credential::Credential::File(path.into()).read();
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
         let path = dir.join("token");
-        fs::write(&path, "example-token\n").unwrap();
+        File::create(&path).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(read_token(&path).unwrap(), "example-token");
+        for ending in ["", "\n", "\r\n", "\n\n"] {
+            fs::write(&path, format!("example-token{ending}")).unwrap();
+            assert_eq!(read_token(&path).unwrap(), "example-token");
+        }
+        fs::write(&path, "t".repeat(8192)).unwrap();
+        assert_eq!(read_token(&path).unwrap().len(), 8192);
         let link = dir.join("link");
         symlink(&path, &link).unwrap();
         assert!(read_token(&link).is_err());

@@ -16,11 +16,69 @@ fn run(home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_forge-digest"))
         .env_clear()
         .env("HOME", home)
+        .env("PATH", home)
         .env("XDG_CONFIG_HOME", home.join("settings"))
         .env("XDG_STATE_HOME", home.join("state"))
         .args(args)
         .output()
         .unwrap()
+}
+
+#[test]
+fn locked_pass_skips_the_account_preserves_state_and_redacts_output() {
+    let home = private_home();
+    let path = home.path();
+    let config = path.join("config.toml");
+    fs::write(
+        &config,
+        "[[accounts]]\nprovider='github'\npass_entry='private/fixture'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+    let pass = path.join("pass");
+    fs::write(
+        &pass,
+        r#"#!/bin/sh
+set -eu
+[ "$#" = 3 ] && [ "$1" = show ] && [ "$2" = -- ] && [ "$3" = private/fixture ] || exit 2
+case "$PASSWORD_STORE_GPG_OPTS" in *'--pinentry-mode error'*) ;; *) exit 2 ;; esac
+echo called >> "$HOME/lookups"
+echo PRIVATE-OUTPUT
+echo PRIVATE-ERROR >&2
+exit 1
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(pass, fs::Permissions::from_mode(0o700)).unwrap();
+
+    output(path, &["clear"]);
+    let state = path.join("state/forge-digest/state.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    snapshot["cursors"]["github.com|https://api.github.com/||Inbox"] =
+        json!({"Window":{"since":123,"seen":{},"sweep":null}});
+    fs::write(&state, snapshot.to_string()).unwrap();
+    let config = config.to_str().unwrap();
+    for action in ["list", "status", "demo"] {
+        output(path, &["--config", config, action]);
+    }
+    assert!(!path.join("lookups").exists());
+    for _ in 0..2 {
+        let response = run(path, &["--config", config, "check", "--no-notify"]);
+        assert_eq!(response.status.code(), Some(1));
+        assert!(response.stdout.is_empty());
+        let error = String::from_utf8(response.stderr).unwrap();
+        assert!(
+            error.contains("Pass")
+                && !error.contains("PRIVATE")
+                && !error.contains("private/fixture")
+        );
+        let after: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+        assert_eq!(after, snapshot);
+    }
+    assert_eq!(
+        fs::read_to_string(path.join("lookups")).unwrap(),
+        "called\ncalled\n"
+    );
 }
 
 fn output(home: &Path, args: &[&str]) -> String {
@@ -116,30 +174,31 @@ fn config_cannot_delegate_credentials_to_a_writable_or_linked_file() {
     let home = private_home();
     let path = home.path();
     let settings = path.join("config.toml");
-    fs::write(
-        &settings,
-        "[[accounts]]\nprovider='gitlab'\ntoken_file='/unused'\n",
-    )
-    .unwrap();
-    fs::set_permissions(&settings, fs::Permissions::from_mode(0o666)).unwrap();
-    let args = ["check", "--config", settings.to_str().unwrap()];
-    let result = run(path, &args);
-    assert!(!result.status.success());
-    assert!(
-        String::from_utf8(result.stderr)
-            .unwrap()
-            .contains("authenticated configuration")
-    );
-    fs::set_permissions(&settings, fs::Permissions::from_mode(0o600)).unwrap();
     let link = path.join("link");
-    symlink(settings, &link).unwrap();
-    let result = run(path, &["check", "--config", link.to_str().unwrap()]);
-    assert!(!result.status.success());
-    assert!(
-        String::from_utf8(result.stderr)
-            .unwrap()
-            .contains("regular configuration file")
-    );
+    symlink(&settings, &link).unwrap();
+    for source in ["token_file='/unused'", "pass_entry='private/fixture'"] {
+        fs::write(
+            &settings,
+            format!("[[accounts]]\nprovider='gitlab'\n{source}\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&settings, fs::Permissions::from_mode(0o666)).unwrap();
+        let result = run(path, &["check", "--config", settings.to_str().unwrap()]);
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8(result.stderr)
+                .unwrap()
+                .contains("authenticated configuration")
+        );
+        fs::set_permissions(&settings, fs::Permissions::from_mode(0o600)).unwrap();
+        let result = run(path, &["check", "--config", link.to_str().unwrap()]);
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8(result.stderr)
+                .unwrap()
+                .contains("regular configuration file")
+        );
+    }
     assert!(!path.join("state").exists());
 }
 

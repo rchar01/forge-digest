@@ -7,9 +7,60 @@ apply to Forge Digest.
 
 ## Start at Login
 
-Start **one** `forge-digest watch` process. With Hyprland, add the command
-to the startup code you already use for session services, after the
-notification daemon starts. In a Lua configuration, for example:
+Choose **one schedule per inbox**. Both use the same credentials,
+checkpoints and unread items. Stop the current schedule and remove its
+startup command or disable its unit before switching. Run the installation
+commands below from the checkout. They replace units with the same names.
+
+### Systemd User Timer
+
+The [timer](forge-digest-check.timer) starts a [one-shot service](forge-digest-check.service)
+about a second after activation. It runs `~/.local/bin/forge-digest check`
+and waits five minutes after the command exits, even after a failed check.
+No Forge Digest process runs between checks. Change `OnUnitInactiveSec` in
+the timer to adjust the delay. The TOML `interval` applies only to `watch`.
+
+Install both units, then start the timer in a desktop session with a
+running notification daemon:
+
+```sh
+install -Dm644 -t "$HOME/.config/systemd/user" \
+  examples/forge-digest-check.service examples/forge-digest-check.timer
+systemctl --user daemon-reload
+systemctl --user start forge-digest-check.timer
+systemctl --user list-timers forge-digest-check.timer
+```
+
+For automatic startup, check `systemctl --user is-active graphical-session.target`:
+
+- **Active:** Run `systemctl --user enable forge-digest-check.timer`.
+  The desktop starts and stops the timer with the graphical session.
+- **Inactive:** Some standalone compositors leave this target inactive.
+  Run `systemctl --user start forge-digest-check.timer` from the session's
+  startup hook after the notification daemon starts. Stop the timer from
+  the logout hook if the user manager can outlive the session.
+
+Use `systemctl --user status forge-digest-check.service` to inspect the last
+result. The service discards command output to keep private repository
+names out of the journal. Run `forge-digest check` in a private terminal
+for details. For [Pass](../README.md#private-accounts), make sure the user
+manager can find `pass`, GnuPG and the same store as your terminal.
+
+To stop the timer and disable automatic startup:
+
+```sh
+systemctl --user disable --now forge-digest-check.timer
+```
+
+Remove any session startup hook you added. Only the timer needs enabling;
+it starts the one-shot service as needed.
+
+### Built-in Watch Loop
+
+`forge-digest watch` checks immediately and stays running between checks.
+With Hyprland, add the command to the startup code you already use for
+session services, after the notification daemon starts. In a Lua
+configuration, for example:
 
 ```lua
 hl.on("hyprland.start", function()
@@ -17,10 +68,9 @@ hl.on("hyprland.start", function()
 end)
 ```
 
-For desktops that manage `graphical-session.target` through systemd,
-[forge-digest.service](forge-digest.service) runs the executable from
-`~/.local/bin`. To use it, install the unit and start it in your active
-graphical session:
+On desktops that manage `graphical-session.target`, you can have systemd
+supervise the same `watch` process with [forge-digest.service](forge-digest.service).
+Use this in place of a compositor startup command:
 
 ```sh
 install -Dm644 examples/forge-digest.service "$HOME/.config/systemd/user/forge-digest.service"
@@ -54,6 +104,6 @@ Ensure Waybar's `PATH` includes `~/.local/bin`, Bash, `jq`, `rofi` and
 leaves the local inbox unchanged. Run `forge-digest clear` to clear the
 inbox when you have finished reading.
 
-The bar and menu use the same local state as the CLI. Keep the watch process
-running to collect new items. With a custom `--state-dir`, supply it to the
-status and list commands in the examples as well.
+The bar and menu use the same local state as the CLI. Either schedule can
+collect new items. With a custom `--state-dir`, supply it to the status
+and list commands in the examples as well.
