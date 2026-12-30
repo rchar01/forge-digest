@@ -3,12 +3,13 @@ name = "forge-digest"
 version = "0.1.0"
 edition = "2024"
 description = "Grouped desktop notifications for GitHub, Forgejo and GitLab"
-repository = "https://github.com/rchar01/forge-digest"
+repository = "https://codeberg.org/rch/forge-digest"
 license = "MIT"
 readme = "README.md"
 categories = ["command-line-utilities", "development-tools"]
 include = [
     "src/**/*.rs", "tests/cli.rs", "LICENSE", "README.md", "NEWS.md", "CHANGELOG.md",
+    "docs/reference.md",
     "assets/brand/README.md", "assets/brand/*.svg", "assets/brand/*.css", "assets/brand/*.png",
     "examples/README.md", "examples/config.toml", "examples/forge-digest-rofi",
     "examples/forge-digest.service", "examples/forge-digest-check.service",

@@ -1,5 +1,13 @@
 # Forge Digest Changelog
 
+## Unreleased
+
+### Changed
+
+- Linked both project repositories and set Codeberg as the primary source.
+- Shortened the quick start and moved settings, token permissions and
+  troubleshooting to the [reference](docs/reference.md).
+
 ## 0.1.0 — 2026-12-30
 
 ### Added
