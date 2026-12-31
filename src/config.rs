@@ -37,6 +37,7 @@ pub struct Notifications {
     pub issues: bool,
     pub merges: bool,
     pub releases: bool,
+    pub tags: bool,
     pub commits: bool,
     pub mentions: bool,
 }
@@ -49,6 +50,7 @@ impl Default for Notifications {
             issues: true,
             merges: true,
             releases: true,
+            tags: false,
             commits: false,
             mentions: true,
         }
@@ -91,6 +93,7 @@ pub struct Repository {
     pub issues: Option<bool>,
     pub merges: Option<bool>,
     pub releases: Option<bool>,
+    pub tags: Option<bool>,
     pub commits: Option<bool>,
     notify: Option<bool>,
 }
@@ -365,6 +368,7 @@ mod tests {
         assert!(!cfg.accounts[0].inbox);
         assert!(cfg.notifications.merges);
         assert!(!cfg.notifications.commits);
+        assert!(!cfg.notifications.tags);
     }
 
     #[test]

@@ -13,15 +13,19 @@ jq '.unread = [
     {account:"work",repository:"demo/api",kind:"issue",id:"1",
      title:"Untrusted\ntext",url:"https://example.org/demo/api/issues/1"},
     {account:"work",repository:"demo/api",kind:"review",id:"2",
-     title:"Review docs",url:"https://example.org/demo/api/pull/2"}
+     title:"Review docs",url:"https://example.org/demo/api/pull/2"},
+    {account:"work",repository:"demo/api",kind:"tag",id:"release/v2.0",
+     title:"release/v2.0",url:"https://example.org/demo/api/tree/release/v2.0"}
 ]' "$state" > "$work/data"
 mv "$work/data" "$state"
-sh -c "$bar" | jq -e '.text == "Forge 2" and (.tooltip | contains("1 review request"))' >/dev/null
+sh -c "$bar" | jq -e '.text == "Forge 3" and
+    .tooltip == "work · demo/api\n1 review request · 1 new issue · 1 tag"' >/dev/null
 
 cat > "$work/rofi" <<'STUB'
-#!/bin/sh
-test "$(wc -l)" -eq 2 || exit 1
-echo 1
+#!/usr/bin/env bash
+mapfile -t rows
+[[ ${#rows[@]} == 3 && ${rows[2]} == $'work\tdemo/api\ttag\trelease/v2.0' ]] || exit 1
+echo "$ROFI_INDEX"
 STUB
 cat > "$work/xdg-open" <<'STUB'
 #!/bin/sh
@@ -29,5 +33,7 @@ test "$#" -eq 1 || exit 1
 echo "$1"
 STUB
 chmod +x "$work/rofi" "$work/xdg-open"
-selection=$(examples/forge-digest-rofi)
+selection=$(ROFI_INDEX=1 examples/forge-digest-rofi)
 test "$selection" = 'https://example.org/demo/api/pull/2'
+selection=$(ROFI_INDEX=2 examples/forge-digest-rofi)
+test "$selection" = 'https://example.org/demo/api/tree/release/v2.0'

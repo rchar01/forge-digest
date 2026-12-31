@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{BufReader, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -19,6 +19,10 @@ pub enum Cursor {
         since: i64,
         seen: BTreeMap<String, i128>,
         sweep: Option<Sweep>,
+        // Absent on 0.1.0 release windows. Keep the original display IDs
+        // during the first upgraded sweep, then an empty map thereafter.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        legacy_release_ids: Option<BTreeMap<String, i128>>,
     },
     Head(Option<String>),
     Range {
@@ -26,15 +30,36 @@ pub enum Cursor {
         head: String,
         next_page: usize,
     },
+    Tags(TagCursor),
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+pub struct TagCursor {
+    pub seen: BTreeSet<String>,
+    pub initialized: bool,
+    pub scan: Option<PageBoundary>,
+    // Keep this batch separate until the release list has been checked.
+    pub pending: BTreeSet<String>,
+    pub releases: Option<PageBoundary>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct PageBoundary {
+    pub next_page: usize,
+    #[serde(default)]
+    pub anchor: String,
+    // Release verification compares the displacement of two page starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub front: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
 pub struct Sweep {
     pub started: i64,
-    pub next_page: usize,
     pub baseline: bool,
-    #[serde(default)]
-    pub anchor: String,
+    // Keep next_page and anchor at their original locations in state.json.
+    #[serde(flatten)]
+    pub boundary: PageBoundary,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -62,7 +87,7 @@ impl State {
     pub fn record(&mut self, items: &[Activity]) {
         if !items.is_empty() {
             self.unread
-                .retain(|old| !items.iter().any(|new| new.same_item(old)));
+                .retain(|old| !items.iter().any(|new| new.replaces(old)));
             self.unread.splice(0..0, items.iter().cloned());
         }
     }

@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
 
 use anyhow::{Result, anyhow};
 use notify_rust::{Notification, Urgency};
 
-use crate::activity::{Activity, Kind};
+use crate::activity::{Activity, Kind, unsafe_text_char};
 use crate::config::GroupBy;
 
 fn groups(items: &[Activity], by: GroupBy) -> BTreeMap<String, Vec<&Activity>> {
@@ -29,6 +30,7 @@ fn describe(items: &[&Activity]) -> String {
         (Kind::Merge, "merged", "merged"),
         (Kind::Commit, "branch commit", "branch commits"),
         (Kind::Release, "release", "releases"),
+        (Kind::Tag, "tag", "tags"),
     ] {
         let count = items.iter().filter(|i| i.kind == kind).count();
         if count == 0 {
@@ -88,6 +90,24 @@ pub fn list(items: &[Activity], by: GroupBy) -> String {
         return "No unread activity.".into();
     }
     lines.join("\n")
+}
+
+/// Preserve exact IDs when a valid Git ref contains Unicode line separators
+/// or bidi controls that JSON normally leaves unescaped.
+pub fn list_json(items: &[Activity]) -> Result<String> {
+    let json = serde_json::to_string(items)?;
+    if !json.contains(unsafe_text_char) {
+        return Ok(json);
+    }
+    let mut escaped = String::with_capacity(json.len());
+    for c in json.chars() {
+        if unsafe_text_char(c) {
+            write!(escaped, "\\u{:04x}", c as u32)?;
+        } else {
+            escaped.push(c);
+        }
+    }
+    Ok(escaped)
 }
 
 fn popup_body(items: &[Activity], by: GroupBy) -> String {
@@ -160,6 +180,7 @@ pub fn demo() -> Vec<Activity> {
 mod tests {
     use super::*;
     use crate::config::Config;
+    use crate::providers::Feed;
     use crate::state::State;
 
     #[test]
@@ -192,6 +213,7 @@ mod tests {
             r#"
             [notifications]
             group_by = "account"
+            tags = true
             [[accounts]]
             provider = "github"
             name = "work"
@@ -219,15 +241,20 @@ mod tests {
         let mut review = sample[3].clone();
         review.account = muted.account.clone();
         review.repository = muted.repository.clone();
-        let items = vec![muted, sibling, personal, review];
+        let mut items = vec![muted, sibling, personal, review];
+        for source in cfg.accounts[0].sources(&cfg.notifications) {
+            if source.feed == Feed::Tags {
+                items.push(source.tag_item("private/tag".into()));
+            }
+        }
         let mut state = State::default();
         state.record(&items);
         let popup = cfg.popup_items(items);
         assert_eq!(
             popup_body(&popup, cfg.notifications.group_by),
-            "personal\n1 merged (12 commits)\nwork\n1 review request · 1 merged (9 commits)"
+            "personal\n1 merged (12 commits)\nwork\n1 review request · 1 merged (9 commits) · 1 tag"
         );
-        assert_eq!(state.unread.len(), 4);
+        assert_eq!(state.unread.len(), 6);
         cfg.notifications.enabled = false;
         assert!(cfg.popup_items(state.unread).is_empty());
     }

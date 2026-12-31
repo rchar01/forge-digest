@@ -4,10 +4,14 @@
 
 ### Added
 
-- Inline tables in `repositories` to override `issues`, `merges`, `commits`
-  and `releases` per repository. Set `notify = false` to exclude that
+- Inline tables in `repositories` to override `issues`, `merges`, `commits`,
+  `releases` and `tags` per repository. Set `notify = false` to exclude that
   repository's feeds from popups while keeping `check` output, local unread
   items and account-wide inbox notifications.
+- Opt-in [Git tag tracking](docs/reference.md#git-tags) on GitHub, Forgejo
+  and GitLab. Checks skip tags with published releases, resume long scans
+  and replace an unread tag when its release arrives. Use a separate
+  `--state-dir` to run version 0.1.0 alongside a tag-enabled inbox.
 
 ### Changed
 

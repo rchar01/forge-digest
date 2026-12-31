@@ -9,6 +9,12 @@ account-wide inbox unchanged. Existing path strings still work. If an
 account lists the same path with different capitalization, keep just one
 entry so its notification settings are unambiguous.
 
+For projects that publish Git tags without creating releases, enable
+[`tags = true`](docs/reference.md#git-tags). The first scan quietly records
+existing tags. Keep `releases` enabled to hear about a later publication,
+which replaces the unread tag. Older versions cannot open an inbox with
+tag checkpoints.
+
 ## 0.1.0 — 2026-12-30
 
 Follow projects on GitHub, Codeberg, other Forgejo sites and GitLab. One

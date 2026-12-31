@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::Value;
 use time::OffsetDateTime;
 
 use crate::activity::{Activity, Kind};
 use crate::config::{Config, Provider};
 use crate::http::{Client, Fetch};
 use crate::providers::{Feed, Source};
-use crate::state::{Cursor, State, Sweep};
+use crate::state::{Cursor, PageBoundary, State, Sweep, TagCursor};
 
 #[cfg(test)]
 mod tests;
@@ -89,14 +90,30 @@ impl Report {
     ) {
         let key = source.key();
         let cursor = state.cursors.get(&key);
-        let result = if source.feed == Feed::Commits {
-            scan_commits(source, client, cursor)
-        } else {
-            scan_window(source, client, cursor, now)
+        let result = match source.feed {
+            Feed::Commits => scan_commits(source, client, cursor),
+            Feed::Tags => scan_tags(source, client, cursor, now, &self.items),
+            _ => scan_window(source, client, cursor, now),
         };
         match result {
             Ok((next, items)) => {
                 state.cursors.insert(key, next);
+                // A confirmed publication must survive a later failed
+                // cross-check, even if the user clears the unread release.
+                if source.feed == Feed::Releases && !items.is_empty() {
+                    let tags = Source {
+                        feed: Feed::Tags,
+                        ..source
+                    };
+                    if let Some(Cursor::Tags(saved)) = state.cursors.get_mut(&tags.key()) {
+                        for item in &items {
+                            saved.pending.remove(&item.id);
+                        }
+                        if saved.pending.is_empty() {
+                            saved.releases = None;
+                        }
+                    }
+                }
                 if items
                     .iter()
                     .any(|item| item.truncated && item.commits.is_empty())
@@ -120,6 +137,102 @@ impl Report {
     }
 }
 
+/// Revisit the front page and the last saved page before continuing a scan.
+/// The visitor returns true when all requested items have been found.
+fn visit_pages(
+    source: Source<'_>,
+    client: &mut impl Fetch,
+    since: Option<i64>,
+    boundary: Option<&PageBoundary>,
+    mut visit: impl FnMut(&Value) -> Result<bool>,
+) -> Result<Option<PageBoundary>> {
+    let mut resume = boundary.filter(|s| s.next_page > 2 && !s.anchor.is_empty());
+    let checking_releases = source.feed == Feed::Releases && since.is_none();
+    let mut front = None;
+    let mut offset = None;
+    // Older tags and newly published drafts can occur anywhere. Rotate
+    // through one older page per check for these recurring inventories.
+    let budget = match (source.account.provider, source.feed, since) {
+        (_, Feed::Tags, _) | (Provider::Github | Provider::Forgejo, Feed::Releases, Some(_)) => {
+            2 + usize::from(resume.is_some())
+        }
+        _ => MAX_PAGES,
+    };
+    let mut page = 1;
+    let mut requests = 0;
+    loop {
+        let response = source.page(client, page, since)?;
+        requests += 1;
+        ensure!(
+            !response.more || !response.rows.is_empty(),
+            "empty page with more results"
+        );
+        if checking_releases && page == 1 && response.more {
+            front = Some(source.page_anchor(&response.rows[0])?);
+        }
+        if page > 1
+            && (!checking_releases || offset.is_some())
+            && let Some(previous) = resume.take()
+        {
+            // A prepend shifts both page starts equally. If the boundary
+            // moved independently, a release may have crossed it unseen.
+            let found = source.anchor_position(&response.rows, &previous.anchor);
+            if found.is_none() || (checking_releases && found != offset) {
+                page = 2;
+                continue;
+            }
+        }
+        for row in &response.rows {
+            if visit(row)? {
+                return Ok(None);
+            }
+        }
+        if !response.more {
+            return Ok(None);
+        }
+        if let Some(since) = since
+            && source.past_window(response.rows.last().unwrap(), since)?
+        {
+            return Ok(None);
+        }
+        let next_page = page.checked_add(1).context("invalid page number")?;
+        if requests >= budget {
+            let index = if checking_releases {
+                0
+            } else {
+                response.rows.len() / 2
+            };
+            let anchor = source.page_anchor(&response.rows[index])?;
+            return Ok(Some(PageBoundary {
+                next_page,
+                anchor,
+                front,
+            }));
+        }
+        // Read any new front pages until the old first release is found.
+        // Leave one request after the jump in case we need to rewind.
+        if let Some(previous) = resume
+            && requests + 1 < budget
+        {
+            if checking_releases {
+                offset = previous
+                    .front
+                    .as_deref()
+                    .and_then(|id| source.anchor_position(&response.rows, id));
+                if offset.is_none() {
+                    page = next_page;
+                    continue;
+                }
+            }
+            page = page
+                .checked_add(previous.next_page - 2)
+                .context("invalid page number")?;
+        } else {
+            page = next_page;
+        }
+    }
+}
+
 /// Keep IDs only in the overlapping part of the next scan. The first
 /// successful observation of each source establishes a quiet baseline.
 fn scan_window(
@@ -128,84 +241,74 @@ fn scan_window(
     cursor: Option<&Cursor>,
     now: i64,
 ) -> Result<(Cursor, Vec<Activity>)> {
-    let (mut since, mut seen, progress) = match cursor {
-        Some(Cursor::Window { since, seen, sweep }) => (*since, seen.clone(), sweep.as_ref()),
-        None => (now - OVERLAP, BTreeMap::new(), None),
+    let (mut since, mut seen, progress, legacy) = match cursor {
+        Some(Cursor::Window {
+            since,
+            seen,
+            sweep,
+            legacy_release_ids,
+        }) => {
+            let legacy = (source.feed == Feed::Releases)
+                .then_some(legacy_release_ids.as_ref().unwrap_or(seen));
+            (*since, seen.clone(), sweep.as_ref(), legacy)
+        }
+        None => (now - OVERLAP, BTreeMap::new(), None, None),
         _ => bail!("unexpected checkpoint type"),
     };
     let started = progress.map_or(now, |s| s.started);
     let baseline = progress.map_or(cursor.is_none(), |s| s.baseline);
-    let mut resume = progress.filter(|s| s.next_page > 2 && !s.anchor.is_empty());
-    // Always check the front page for fresh activity. Visit older releases
-    // one page at a time: an old draft can be published anywhere in the list.
-    let budget = match (source.account.provider, source.feed) {
-        (Provider::Github | Provider::Forgejo, Feed::Releases) => 2 + usize::from(resume.is_some()),
-        _ => MAX_PAGES,
-    };
+    let resume = progress.map(|s| &s.boundary);
     let mut items: Vec<Activity> = Vec::new();
-    let mut page = 1;
-    let mut sweep = None;
-    for remaining in (0..budget).rev() {
-        let response = source.page(client, page, Some(since))?;
-        // A dismissed thread or reopened pull shifts later pages. Revisit
-        // the last page and rewind if its saved item is no longer there.
-        if page > 1
-            && let Some(previous) = resume.take()
-            && !response
-                .rows
-                .iter()
-                .any(|row| source.item_id(row).is_ok_and(|id| id == previous.anchor))
+    let boundary = visit_pages(source, client, Some(since), resume, |row| {
+        let Some(time) = source.event_time(row)? else {
+            return Ok(false);
+        };
+        // A scheduled release stays unseen until publication.
+        if time.unix_timestamp() < since
+            || (source.feed == Feed::Releases && time.unix_timestamp() > now)
         {
-            page = 2;
-            continue;
+            return Ok(false);
         }
-        for row in &response.rows {
-            let Some(time) = source.event_time(row)? else {
-                continue;
-            };
-            // Leave scheduled tags unseen until publication, even if the
-            // provider omitted the upcoming_release flag.
-            if time.unix_timestamp() < since
-                || (source.feed == Feed::Releases && time.unix_timestamp() > now)
-            {
-                continue;
+        let item = source.item(row)?;
+        let version = time.unix_timestamp_nanos();
+        if let Some(previous) = seen.get(&item.id) {
+            if source.feed != Feed::Inbox || version <= *previous {
+                return Ok(false);
             }
-            let item = source.item(row)?;
-            let version = time.unix_timestamp_nanos();
-            if let Some(previous) = seen.get(&item.id) {
-                if source.feed != Feed::Inbox || version <= *previous {
-                    continue;
-                }
-                items.retain(|other| other.id != item.id);
-            }
-            seen.insert(item.id.clone(), version);
-            if cursor.is_none() || (baseline && time.unix_timestamp() <= started) {
-                continue;
-            }
+            items.retain(|other| other.id != item.id);
+        }
+        // Version 0.1.0 used the shortened display title as a release ID.
+        // Match it only in the previous checkpoint and at the same time.
+        let legacy_release =
+            item.id != item.title && legacy.and_then(|old| old.get(&item.title)) == Some(&version);
+        seen.insert(item.id.clone(), version);
+        if !legacy_release && cursor.is_some() && (!baseline || time.unix_timestamp() > started) {
             items.push(item);
         }
-        if !response.more
-            || response.rows.is_empty()
-            || source.past_window(response.rows.last().unwrap(), since)?
-        {
-            since = started - OVERLAP;
-            seen.retain(|_, at| *at >= i128::from(since) * 1_000_000_000);
-            break;
-        }
-        if remaining == 0 {
-            // A middle item tolerates small shifts in either direction.
-            let anchor = source.item_id(&response.rows[response.rows.len() / 2])?;
-            sweep = Some(Sweep {
-                started,
-                next_page: page + 1,
-                baseline,
-                anchor,
-            });
-            break;
-        }
-        page = resume.map_or(page + 1, |s| s.next_page - 1);
+        Ok(false)
+    })?;
+    let sweep = boundary.map(|boundary| Sweep {
+        started,
+        baseline,
+        boundary,
+    });
+    if sweep.is_none() {
+        since = started - OVERLAP;
+        seen.retain(|_, at| *at >= i128::from(since) * 1_000_000_000);
     }
-    let next = Cursor::Window { since, seen, sweep };
+    // Keep only pre-upgrade aliases while resuming an old release scan.
+    let legacy_release_ids = (source.feed == Feed::Releases).then(|| {
+        legacy
+            .filter(|_| sweep.is_some())
+            .cloned()
+            .unwrap_or_default()
+    });
+    let next = Cursor::Window {
+        since,
+        seen,
+        sweep,
+        legacy_release_ids,
+    };
     // Resolve counts only after gathering the requests. A missing commit
     // list must not block other merges or prevent the checkpoint advancing.
     if source.feed == Feed::Merges {
@@ -219,6 +322,71 @@ fn scan_window(
         }
     }
     Ok((next, items))
+}
+
+/// A lightweight tag can be pushed today for a commit made years ago.
+/// Remember exact names across scans instead of comparing commit dates.
+fn scan_tags(
+    source: Source<'_>,
+    client: &mut impl Fetch,
+    cursor: Option<&Cursor>,
+    now: i64,
+    reported: &[Activity],
+) -> Result<(Cursor, Vec<Activity>)> {
+    let mut tags = match cursor {
+        Some(Cursor::Tags(tags)) => tags.clone(),
+        None => TagCursor::default(),
+        _ => bail!("unexpected checkpoint type"),
+    };
+
+    // Finish checking the previous batch before adding names: a release on
+    // an already scanned page could otherwise be missed for a new candidate.
+    if tags.pending.is_empty() {
+        tags.scan = visit_pages(source, client, None, tags.scan.as_ref(), |row| {
+            let name = source.item_id(row)?;
+            if tags.seen.insert(name.clone()) && tags.initialized {
+                tags.pending.insert(name);
+            }
+            Ok(false)
+        })?;
+        // The entire first inventory is quiet, including resumed pages.
+        tags.initialized |= tags.scan.is_none();
+        if tags.pending.is_empty() {
+            return Ok((Cursor::Tags(tags), Vec::new()));
+        }
+    }
+
+    // The release feed can prove presence, but its time window cannot prove
+    // absence. Check all remaining names together, even in tags-only mode.
+    for item in reported {
+        if item.kind == Kind::Release
+            && item.account == source.account.name
+            && item.repository == source.repository
+        {
+            tags.pending.remove(&item.id);
+        }
+    }
+    if tags.pending.is_empty() {
+        tags.releases = None;
+    } else {
+        let releases = Source {
+            feed: Feed::Releases,
+            ..source
+        };
+        tags.releases = visit_pages(releases, client, None, tags.releases.as_ref(), |row| {
+            if let Some(name) = releases.published_tag(row, now)? {
+                tags.pending.remove(name);
+            }
+            Ok(tags.pending.is_empty())
+        })?;
+    }
+    let mut items = Vec::new();
+    if tags.releases.is_none() {
+        for name in std::mem::take(&mut tags.pending) {
+            items.push(source.tag_item(name));
+        }
+    }
+    Ok((Cursor::Tags(tags), items))
 }
 
 fn merge_commits(source: Source<'_>, client: &mut impl Fetch) -> Result<(Vec<String>, bool)> {

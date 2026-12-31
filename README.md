@@ -79,14 +79,20 @@ url = "https://codeberg.org"
 repositories = ["forgejo/forgejo"]
 ```
 
-To track default-branch commits for just this project, replace the path
-string with `{ path = "forgejo/forgejo", commits = true }`. Add
-`notify = false` to the table to omit the project's feed items from popups.
-They still appear in `check` and `list`.
+To follow new Git tags without published releases for this project, replace
+the `repositories` line with:
+
+```toml
+repositories = [{ path = "forgejo/forgejo", tags = true }]
+```
+
+The initial tag scan is quiet. Add `commits = true` to follow the default
+branch or `notify = false` to keep this project's feed items in `check`
+and `list` without desktop popups.
 
 See the [example config](examples/config.toml) for all three providers and
-the [reference](docs/reference.md) for repository settings, file locations
-and counts.
+the [reference](docs/reference.md#repository-settings) for repository
+settings, file locations and counts.
 
 ### Private Accounts
 

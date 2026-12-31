@@ -121,7 +121,7 @@ fn run(cli: Cli) -> Result<bool> {
         Command::List { json } => {
             let state = store.load()?;
             if json {
-                println!("{}", serde_json::to_string(&state.unread)?);
+                println!("{}", digest::list_json(&state.unread)?);
             } else {
                 println!("{}", digest::list(&state.unread, state.group_by));
             }

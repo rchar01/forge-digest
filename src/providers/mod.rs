@@ -14,6 +14,7 @@ pub enum Feed {
     Issues,
     Merges,
     Releases,
+    Tags,
     Commits,
     MergeCommits(u64),
 }
@@ -39,7 +40,9 @@ impl Account {
             for (enabled, feed) in [
                 (repo.issues.unwrap_or(options.issues), Feed::Issues),
                 (repo.merges.unwrap_or(options.merges), Feed::Merges),
+                // A release found in this check also confirms its tag.
                 (repo.releases.unwrap_or(options.releases), Feed::Releases),
+                (repo.tags.unwrap_or(options.tags), Feed::Tags),
                 (repo.commits.unwrap_or(options.commits), Feed::Commits),
             ] {
                 if enabled {
@@ -181,6 +184,7 @@ fn github(url: &mut Url, feed: Feed) {
         Feed::Issues => route(url, "issues", "state=all&sort=created&direction=desc"),
         Feed::Merges => route(url, "pulls", "state=closed&sort=updated&direction=desc"),
         Feed::Releases => route(url, "releases", ""),
+        Feed::Tags => route(url, "tags", ""),
         Feed::Commits => route(url, "commits", ""),
         Feed::MergeCommits(n) => route(url, &format!("pulls/{n}/commits"), ""),
     }
@@ -194,6 +198,7 @@ fn forgejo(url: &mut Url, feed: Feed) {
         // time filter without expanding both repositories of every pull.
         Feed::Merges => route(url, "issues", "type=pulls&state=closed&sort=recentupdate"),
         Feed::Releases => route(url, "releases", "draft=false"),
+        Feed::Tags => route(url, "tags", ""),
         Feed::Commits => route(url, "commits", "stat=false&files=false&verification=false"),
         Feed::MergeCommits(n) => route(
             url,
@@ -217,6 +222,7 @@ fn gitlab(url: &mut Url, feed: Feed) {
             "state=merged&scope=all&order_by=updated_at&sort=desc",
         ),
         Feed::Releases => route(url, "releases", "order_by=released_at&sort=desc"),
+        Feed::Tags => route(url, "repository/tags", ""),
         Feed::Commits => route(url, "repository/commits", ""),
         Feed::MergeCommits(n) => route(url, &format!("merge_requests/{n}/commits"), ""),
     }

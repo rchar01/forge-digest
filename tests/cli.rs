@@ -116,6 +116,7 @@ fn list_status_and_clear_share_the_xdg_snapshot_and_preserve_checkpoints() {
     output(path, &["clear"]);
     let state = path.join("state/forge-digest/state.json");
     let mut snapshot: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    assert_eq!(snapshot["version"], 1);
     snapshot["unread"] = json!([{
         "kind":"issue", "id":"7", "title":"Docs", "account":"work",
         "repository":"team/project", "url":"https://example.org/team/project/issues/7"
@@ -129,6 +130,52 @@ fn list_status_and_clear_share_the_xdg_snapshot_and_preserve_checkpoints() {
         json!({"unread":1, "summary":"work · team/project\n1 new issue"})
     );
     assert_eq!(output(path, &["clear"]), "Cleared 1 local item.\n");
+    let cleared: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    assert_eq!(cleared["cursors"], snapshot["cursors"]);
+    assert_eq!(cleared["unread"], json!([]));
+}
+
+#[test]
+fn tag_output_preserves_exact_ids_and_clear_keeps_the_inventory() {
+    let home = tempdir().unwrap();
+    let path = home.path();
+    output(path, &["clear"]);
+    let state = path.join("state/forge-digest/state.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    snapshot["unread"] = json!([{
+        "kind":"tag", "id":"release/v2.0", "title":"release/v2.0", "account":"work",
+        "repository":"team/project", "url":"https://example.org/team/project/tree/release/v2.0"
+    }, {
+        "kind":"tag", "id":"v1.9\u{2028}beta", "title":"v1.9 beta", "account":"work",
+        "repository":"team/project", "url":"https://example.org/team/project/tree/v1.9%E2%80%A8beta"
+    }, {
+        "kind":"release", "id":"v1.8", "title":"v1.8", "account":"work",
+        "repository":"team/project", "url":"https://example.org/team/project/releases/tag/v1.8"
+    }]);
+    snapshot["cursors"]["work|https://example.org/api/v3/|team/project|Tags"] = json!({
+        "Tags":{
+            "seen":["release/v2.0","v1.9\u{2028}beta"],"initialized":true,
+            "scan":null,"pending":[],"releases":null
+        }
+    });
+    fs::write(&state, snapshot.to_string()).unwrap();
+    let json = output(path, &["list", "--json"]);
+    assert!(!json.contains('\u{2028}'));
+    assert_eq!(
+        serde_json::from_str::<Value>(&json).unwrap(),
+        snapshot["unread"]
+    );
+    let list = output(path, &["list"]);
+    assert!(list.contains("Tag: release/v2.0"));
+    assert!(list.contains("https://example.org/team/project/tree/release/v2.0"));
+    assert!(list.contains("Tag: v1.9 beta"));
+    let summary = "work · team/project\n1 release · 2 tags";
+    assert_eq!(output(path, &["status"]), format!("3 unread\n{summary}\n"));
+    assert_eq!(
+        json_output(path, &["status", "--json"]),
+        json!({"unread":3, "summary":summary})
+    );
+    assert_eq!(output(path, &["clear"]), "Cleared 3 local items.\n");
     let cleared: Value = serde_json::from_slice(&fs::read(state).unwrap()).unwrap();
     assert_eq!(cleared["cursors"], snapshot["cursors"]);
     assert_eq!(cleared["unread"], json!([]));

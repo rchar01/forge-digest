@@ -10,6 +10,7 @@ issues = true
 merges = true            # includes commits from merged requests
 commits = false          # also track the default branch separately
 releases = true
+tags = false             # new Git tags without a published release
 mentions = true
 
 [[accounts]]
@@ -28,6 +29,8 @@ repositories = ["cli/cli"]
 provider = "forgejo"
 url = "https://codeberg.org"
 repositories = ["forgejo/forgejo"]
+# To include standalone tags just for this project, use:
+# repositories = [{ path = "forgejo/forgejo", tags = true }]
 # pass_entry = "codeberg/forge-digest"
 # token_file = "~/.config/secrets/forge-digest/codeberg"
 # inbox = true
