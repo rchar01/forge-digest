@@ -35,17 +35,17 @@ impl Account {
                 feed: Feed::Inbox,
             });
         }
-        for repository in &self.repositories {
+        for repo in &self.repositories {
             for (enabled, feed) in [
-                (options.issues, Feed::Issues),
-                (options.merges, Feed::Merges),
-                (options.releases, Feed::Releases),
-                (options.commits, Feed::Commits),
+                (repo.issues.unwrap_or(options.issues), Feed::Issues),
+                (repo.merges.unwrap_or(options.merges), Feed::Merges),
+                (repo.releases.unwrap_or(options.releases), Feed::Releases),
+                (repo.commits.unwrap_or(options.commits), Feed::Commits),
             ] {
                 if enabled {
                     sources.push(Source {
                         account: self,
-                        repository,
+                        repository: &repo.path,
                         feed,
                     });
                 }

@@ -25,7 +25,7 @@ impl Kind {
         }
     }
 
-    fn is_inbox(self) -> bool {
+    pub fn is_inbox(self) -> bool {
         matches!(self, Self::Notification | Self::Mention | Self::Review)
     }
 }

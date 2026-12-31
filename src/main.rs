@@ -80,8 +80,9 @@ fn check(store: &Store, config: &Config, send: bool, print: bool) -> Result<bool
     } else if !report.errors.is_empty() {
         eprintln!("forge-digest: polling failed for one or more sources; run check for details");
     }
-    if send && config.notifications.enabled {
-        digest::notify(&report.items, by).context("activity saved locally; use list to read it")?;
+    if send {
+        let popup = config.popup_items(report.items);
+        digest::notify(&popup, by).context("activity saved locally; use list to read it")?;
     }
     Ok(report.errors.is_empty())
 }

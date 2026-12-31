@@ -15,6 +15,11 @@ mentions = true
 [[accounts]]
 provider = "github"
 repositories = ["cli/cli"]
+# To track default-branch commits, skip issues and mute this project's feeds
+# in popups, replace the repositories line above with:
+# repositories = [
+#   { path = "cli/cli", issues = false, commits = true, notify = false },
+# ]
 # pass_entry = "github/forge-digest"
 # token_file = "~/.config/secrets/forge-digest/github"
 # inbox = true

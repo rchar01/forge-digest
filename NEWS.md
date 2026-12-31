@@ -1,5 +1,14 @@
 # Forge Digest News
 
+## Unreleased
+
+Choose [which feeds to follow](docs/reference.md#repository-settings) for
+each repository. For a busy project, set `notify = false` to keep its feed
+items in `check` and `list` without desktop popups. This leaves your
+account-wide inbox unchanged. Existing path strings still work. If an
+account lists the same path with different capitalization, keep just one
+entry so its notification settings are unambiguous.
+
 ## 0.1.0 — 2026-12-30
 
 Follow projects on GitHub, Codeberg, other Forgejo sites and GitLab. One

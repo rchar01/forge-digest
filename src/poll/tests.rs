@@ -67,7 +67,7 @@ fn source(config: &Config, index: usize, feed: Feed) -> Source<'_> {
     let repository = if feed == Feed::Inbox {
         ""
     } else {
-        &account.repositories[0]
+        &account.repositories[0].path
     };
     Source {
         account,
@@ -327,6 +327,74 @@ fn selected_feeds_are_independent_of_the_account_inbox() {
             .any(|(k, v)| k == "since" && v == "2023-12-31T23:59:59Z")
     );
     assert_eq!(api.urls[0].path(), "/api/v1/repos/a/b/issues");
+}
+
+#[test]
+fn repository_settings_override_only_the_selected_feeds() {
+    let cfg = Config::parse(
+        r#"
+        [notifications]
+        merges = false
+        [[accounts]]
+        provider = "github"
+        repositories = [
+            "org/ordinary",
+            { path = "org/busy", issues = false, merges = true, notify = false },
+            { path = "org/small", releases = false, commits = true },
+        ]
+        inbox = true
+        token_file = "/unused"
+    "#,
+    )
+    .unwrap();
+    let feeds: Vec<_> = cfg.accounts[0]
+        .sources(&cfg.notifications)
+        .into_iter()
+        .map(|s| (s.repository, s.feed))
+        .collect();
+    assert_eq!(
+        feeds,
+        [
+            ("", Feed::Inbox),
+            ("org/ordinary", Feed::Issues),
+            ("org/ordinary", Feed::Releases),
+            ("org/busy", Feed::Merges),
+            ("org/busy", Feed::Releases),
+            ("org/small", Feed::Issues),
+            ("org/small", Feed::Commits),
+        ]
+    );
+}
+
+#[test]
+fn repository_overrides_and_paused_feeds_keep_existing_checkpoints() {
+    let mut state = State::default();
+    let mut now = NOW;
+    let mut check = |entry: &str, rows: Value| {
+        let cfg = Config::parse(&format!(
+            "[notifications]\nmerges=false\nreleases=false\n\
+             [[accounts]]\nprovider='github'\nrepositories=[{entry}]"
+        ))
+        .unwrap();
+        let mut api = Fixture::one(rows);
+        let mut report = Report::default();
+        for src in cfg.accounts[0].sources(&cfg.notifications) {
+            report.scan(&mut state, src, &mut api, now, true);
+        }
+        assert!(report.errors.is_empty());
+        state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+        now += 60;
+        report.items.len()
+    };
+    assert_eq!(check("'Org/Repo'", json!([])), 0);
+    assert_eq!(
+        check("{path='Org/Repo',issues=false,commits=true}", json!([])),
+        0
+    );
+    let resumed = "{path='Org/Repo',notify=false}";
+    let rows = json!([{"number":42,"created_at":NEW}]);
+    assert_eq!(check(resumed, rows.clone()), 1);
+    assert_eq!(check(resumed, rows), 0);
 }
 
 #[test]

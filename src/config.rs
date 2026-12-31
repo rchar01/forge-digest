@@ -10,6 +10,7 @@ use rustix::process::geteuid;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::activity::Activity;
 use crate::credential::Credential;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -73,7 +74,25 @@ struct AccountSettings {
     pass_entry: Option<String>,
     inbox: Option<bool>,
     #[serde(default)]
-    repositories: Vec<String>,
+    repositories: Vec<RepositoryEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RepositoryEntry {
+    Path(String),
+    Settings(Repository),
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Repository {
+    pub path: String,
+    pub issues: Option<bool>,
+    pub merges: Option<bool>,
+    pub releases: Option<bool>,
+    pub commits: Option<bool>,
+    notify: Option<bool>,
 }
 
 pub struct Config {
@@ -89,7 +108,7 @@ pub struct Account {
     pub api: Url,
     pub credential: Option<Credential>,
     pub inbox: bool,
-    pub repositories: Vec<String>,
+    pub repositories: Vec<Repository>,
 }
 
 fn home() -> Result<PathBuf> {
@@ -188,13 +207,29 @@ impl Account {
             inbox || !raw.repositories.is_empty(),
             "{name}: enable the inbox or select repositories"
         );
+        let repositories: Vec<_> = raw
+            .repositories
+            .into_iter()
+            .map(|entry| match entry {
+                RepositoryEntry::Path(path) => Repository {
+                    path,
+                    ..Repository::default()
+                },
+                RepositoryEntry::Settings(repo) => repo,
+            })
+            .collect();
         let mut unique = BTreeSet::new();
-        for repo in &raw.repositories {
+        for repo in &repositories {
             ensure!(
-                valid_repository(repo, provider),
+                valid_repository(&repo.path, provider),
                 "{name}: expected an owner/repository path"
             );
-            ensure!(unique.insert(repo), "{name}: duplicate repository");
+            // All three forges resolve paths case-insensitively. A second
+            // spelling must not bypass a mute or start a second checkpoint.
+            ensure!(
+                unique.insert(repo.path.to_ascii_lowercase()),
+                "{name}: duplicate repository"
+            );
         }
         Ok(Self {
             provider,
@@ -203,12 +238,30 @@ impl Account {
             api,
             credential,
             inbox,
-            repositories: raw.repositories,
+            repositories,
         })
     }
 }
 
 impl Config {
+    pub fn popup_items(&self, mut items: Vec<Activity>) -> Vec<Activity> {
+        if !self.notifications.enabled {
+            return Vec::new();
+        }
+        // An inbox thread can name a selected repository but still belongs
+        // to the independently enabled account inbox.
+        items.retain(|item| {
+            item.kind.is_inbox()
+                || self
+                    .accounts
+                    .iter()
+                    .find(|a| a.name == item.account)
+                    .and_then(|a| a.repositories.iter().find(|r| r.path == item.repository))
+                    .is_some_and(|r| r.notify != Some(false))
+        });
+        items
+    }
+
     pub fn load(path: Option<&Path>) -> Result<Self> {
         let path = match path {
             Some(p) => p.to_owned(),
@@ -250,7 +303,7 @@ impl Config {
                 "account names must be unique; set name for accounts on the same host"
             );
             ensure!(
-                account.inbox || n.commits || n.issues || n.merges || n.releases,
+                !account.sources(n).is_empty(),
                 "{}: no enabled activity sources",
                 account.name
             );
@@ -315,6 +368,31 @@ mod tests {
     }
 
     #[test]
+    fn validates_effective_sources_without_enabling_the_inbox() {
+        let settings = r#"
+            [notifications]
+            issues = false
+            merges = false
+            releases = false
+            [[accounts]]
+            provider = "gitlab"
+            token_file = "/unused"
+            repositories = [{ path = "group/sub/repo", commits = true, notify = false }]
+        "#;
+        let cfg = Config::parse(settings).unwrap();
+        let account = &cfg.accounts[0];
+        assert!(!account.inbox);
+        assert_eq!(account.sources(&cfg.notifications).len(), 1);
+        assert!(Config::parse(&settings.replace("commits = true", "commits = false")).is_err());
+        let disabled = r#"
+            [[accounts]]
+            provider = "github"
+            repositories = [{ path = "a/b", issues = false, merges = false, releases = false }]
+        "#;
+        assert!(Config::parse(disabled).is_err());
+    }
+
+    #[test]
     fn repository_credentials_do_not_enable_account_wide_notifications() {
         let text = "[[accounts]]\nprovider='gitlab'\ntoken_file='/unused'\nrepositories=['a/b']";
         assert!(!Config::parse(text).unwrap().accounts[0].inbox);
@@ -368,6 +446,13 @@ mod tests {
             "repositories=['a/b?c']",
             "repositories=['a/b/c']",
             "repositories=['a/b','a/b']",
+            "repositories=['a/b', {path='a/b'}]",
+            "repositories=['Team/App', {path='team/app',notify=false}]",
+            "repositories=[{path='a/..'}]",
+            "repositories=[{issues=false}]",
+            "repositories=[{path='a/b',notify='false'}]",
+            "repositories=[{path='a/b',mentions=false}]",
+            "repositories=[{path='a/b',token='PRIVATE'}]",
             "token='PRIVATE'",
         ] {
             let text = format!("[[accounts]]\nprovider='github'\n{value}");

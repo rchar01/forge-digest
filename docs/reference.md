@@ -61,9 +61,38 @@ inbox = true
 | `provider` | `github`, `forgejo` or `gitlab`. |
 | `url` | HTTPS web URL including any installation prefix. Required for Forgejo and self-hosted sites. GitHub and GitLab default to their public sites. Forge Digest adds the API path. |
 | `name` | Defaults to the hostname. Give each account a unique, stable name, including when rotating tokens. Use up to 100 ASCII letters, digits, dots, dashes or underscores. |
-| `repositories` | List `owner/repo` paths or GitLab paths including all subgroups. Omit for an inbox-only account. |
+| `repositories` | List `owner/repo` paths or [inline tables](#repository-settings). Include all subgroups in GitLab paths. Omit for an inbox-only account. |
 | `inbox` | Collect the **whole account inbox**, including projects outside `repositories`. Requires a credential. Defaults to off with selected repositories and on with only a credential. |
 | `pass_entry` or `token_file` | Choose one credential source per private account. Public repositories need neither. |
+
+### Repository Settings
+
+You can mix path strings and inline tables in one account. List each path
+once per account, even if the spelling differs only in case:
+
+```toml
+repositories = [
+  "team/docs",
+  { path = "team/app", issues = false, commits = true, notify = false },
+]
+```
+
+Each of `issues`, `merges`, `commits` and `releases` inherits its value from
+`[notifications]` unless you override it. Here `team/docs` inherits all four.
+`team/app` skips issues, tracks default-branch commits and inherits the
+settings for merges and releases.
+
+`notify = false` excludes only that repository's feed items from popups.
+`check` still reports them and saves them as unread locally. Setting
+`enabled = false` in `[notifications]` or passing `--no-notify` to `check`
+or `watch` suppresses all popups, even with `notify = true`.
+
+Repository settings never filter or mute the account-wide inbox, even for
+threads from the same repository. `mentions` and `group_by` remain global.
+
+Turning off a feed keeps its saved checkpoint. When you turn it back on,
+Forge Digest can pick up changes that happened while it was off. The first
+successful check of a new feed is quiet.
 
 ## Credentials
 

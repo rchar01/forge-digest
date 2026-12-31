@@ -79,8 +79,14 @@ url = "https://codeberg.org"
 repositories = ["forgejo/forgejo"]
 ```
 
+To track default-branch commits for just this project, replace the path
+string with `{ path = "forgejo/forgejo", commits = true }`. Add
+`notify = false` to the table to omit the project's feed items from popups.
+They still appear in `check` and `list`.
+
 See the [example config](examples/config.toml) for all three providers and
-the [reference](docs/reference.md) for filters, file locations and counts.
+the [reference](docs/reference.md) for repository settings, file locations
+and counts.
 
 ### Private Accounts
 

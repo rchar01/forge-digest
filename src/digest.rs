@@ -159,6 +159,8 @@ pub fn demo() -> Vec<Activity> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
+    use crate::state::State;
 
     #[test]
     fn overlapping_requests_count_each_commit_once_per_repository() {
@@ -182,5 +184,51 @@ mod tests {
         assert!(body.contains("&lt;thing&gt;"));
         assert!(!body.contains("Example pull request"));
         assert!(body.ends_with("… and 1 more"));
+    }
+
+    #[test]
+    fn mute_filters_feed_counts_before_grouping_and_preserves_inbox_threads() {
+        let mut cfg = Config::parse(
+            r#"
+            [notifications]
+            group_by = "account"
+            [[accounts]]
+            provider = "github"
+            name = "work"
+            repositories = [{ path = "team/editor", notify = false }, "team/docs"]
+            token_file = "/unused"
+            inbox = true
+            [[accounts]]
+            provider = "github"
+            name = "personal"
+            repositories = [{ path = "team/editor", notify = true }]
+        "#,
+        )
+        .unwrap();
+        let sample = demo();
+        let mut muted = sample[0].clone();
+        muted.account = "work".into();
+        let empty = cfg.popup_items(vec![muted.clone()]);
+        assert!(empty.is_empty());
+        notify(&empty, cfg.notifications.group_by).unwrap();
+        let mut sibling = sample[1].clone();
+        sibling.account = muted.account.clone();
+        sibling.repository = "team/docs".into();
+        let mut personal = muted.clone();
+        personal.account = "personal".into();
+        let mut review = sample[3].clone();
+        review.account = muted.account.clone();
+        review.repository = muted.repository.clone();
+        let items = vec![muted, sibling, personal, review];
+        let mut state = State::default();
+        state.record(&items);
+        let popup = cfg.popup_items(items);
+        assert_eq!(
+            popup_body(&popup, cfg.notifications.group_by),
+            "personal\n1 merged (12 commits)\nwork\n1 review request · 1 merged (9 commits)"
+        );
+        assert_eq!(state.unread.len(), 4);
+        cfg.notifications.enabled = false;
+        assert!(cfg.popup_items(state.unread).is_empty());
     }
 }

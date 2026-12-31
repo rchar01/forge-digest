@@ -2,8 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- Inline tables in `repositories` to override `issues`, `merges`, `commits`
+  and `releases` per repository. Set `notify = false` to exclude that
+  repository's feeds from popups while keeping `check` output, local unread
+  items and account-wide inbox notifications.
+
 ### Changed
 
+- Reject duplicate repository paths that differ only in case within one
+  account, so a second spelling cannot bypass a mute.
 - Linked both project repositories and set Codeberg as the primary source.
 - Shortened the quick start and moved settings, token permissions and
   troubleshooting to the [reference](docs/reference.md).
