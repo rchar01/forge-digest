@@ -1,19 +1,24 @@
 # Forge Digest News
 
-## Unreleased
+## 0.2.0 — 2026-12-31
+
+**Before upgrading:** If an account lists the same repository with
+different capitalization, keep just one entry. Forge Digest now rejects
+these duplicates so a second spelling cannot bypass a mute.
 
 Choose [which feeds to follow](docs/reference.md#repository-settings) for
 each repository. For a busy project, set `notify = false` to keep its feed
 items in `check` and `list` without desktop popups. This leaves your
-account-wide inbox unchanged. Existing path strings still work. If an
-account lists the same path with different capitalization, keep just one
-entry so its notification settings are unambiguous.
+account-wide inbox unchanged. Existing path strings still work.
 
 For projects that publish Git tags without creating releases, enable
-[`tags = true`](docs/reference.md#git-tags). The first scan quietly records
-existing tags. Keep `releases` enabled to hear about a later publication,
-which replaces the unread tag. Older versions cannot open an inbox with
-tag checkpoints.
+[`tags = true`](docs/reference.md#git-tags). Forge Digest needs read access
+to both tags and releases to tell them apart. The first scan quietly
+records existing tags. Keep `releases` enabled to hear about a later
+publication, which replaces the unread tag.
+
+If you also run version 0.1.0, give it a separate `--state-dir` because it
+cannot read tag checkpoints.
 
 ## 0.1.0 — 2026-12-30
 

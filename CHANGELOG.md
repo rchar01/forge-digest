@@ -1,6 +1,6 @@
 # Forge Digest Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-31
 
 ### Added
 
@@ -15,8 +15,11 @@
 
 ### Changed
 
-- Reject duplicate repository paths that differ only in case within one
-  account, so a second spelling cannot bypass a mute.
+- **Breaking:** Each account now rejects repository paths that differ only
+  in case. Keep one spelling per repository so a duplicate cannot bypass a
+  mute.
+- Use full, case-sensitive Git tag names for release IDs in `list --json`.
+  Display titles still omit control characters and stop at 512 characters.
 - Linked both project repositories and set Codeberg as the primary source.
 - Shortened the quick start and moved settings, token permissions and
   troubleshooting to the [reference](docs/reference.md).
