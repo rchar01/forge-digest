@@ -1,6 +1,6 @@
 # Forge Digest News
 
-## Unreleased
+## 0.2.1 — 2026-12-31
 
 You can now follow [Git tags](docs/reference.md#git-tags) on Codeberg and
 other Forgejo projects that disable releases. Set `tags = true` and
