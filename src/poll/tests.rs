@@ -7,7 +7,7 @@ use url::Url;
 use super::*;
 use crate::config::GroupBy;
 use crate::digest;
-use crate::http::{Page, ResponseKind};
+use crate::http::{AccessError, Page, ResponseKind};
 
 const NOW: i64 = 1_704_067_200; // 2024-01-01T00:00:00Z
 const OLD: &str = "2023-02-01T00:00:00Z";
@@ -15,28 +15,41 @@ const NEW: &str = "2024-01-01T00:00:15Z";
 
 #[derive(Default)]
 struct Fixture {
-    pages: VecDeque<Page>,
+    pages: VecDeque<Result<Page>>,
     urls: Vec<Url>,
+    kinds: Vec<ResponseKind>,
 }
 
 impl Fixture {
     fn page(mut self, rows: Value, more: bool) -> Self {
-        self.pages.push_back(Page {
+        self.pages.push_back(Ok(Page {
             rows: rows.as_array().unwrap().clone(),
             more,
-        });
+        }));
         self
     }
 
     fn one(rows: Value) -> Self {
         Self::default().page(rows, false)
     }
+
+    fn access_error(mut self, status: u16) -> Self {
+        self.pages.push_back(Err(AccessError(status).into()));
+        self
+    }
+
+    fn repository(self, metadata: Value) -> Self {
+        self.page(json!([metadata]), false)
+    }
 }
 
 impl Fetch for Fixture {
-    fn get(&mut self, url: Url, _limit: usize, _kind: ResponseKind) -> Result<Page> {
+    fn get(&mut self, url: Url, _limit: usize, kind: ResponseKind) -> Result<Page> {
         self.urls.push(url);
-        self.pages.pop_front().context("simulated network failure")
+        self.kinds.push(kind);
+        self.pages
+            .pop_front()
+            .context("simulated network failure")?
     }
 }
 
@@ -739,6 +752,161 @@ fn first_tag_inventory_stays_quiet_across_restart_and_finds_later_pages() {
 }
 
 #[test]
+fn forgejo_tags_work_when_the_repository_disables_releases() {
+    let cfg = Config::parse(
+        r#"
+        [[accounts]]
+        provider = "forgejo"
+        url = "https://example.org/forge"
+        repositories = [{ path = "Team/Project", tags = true, releases = false }]
+        "#,
+    )
+    .unwrap();
+    let src = source(&cfg, 0, Feed::Tags);
+    let mut first = Fixture::one(json!([{"name":"old"}]));
+    let (cursor, items) = scan_tags(src, &mut first, None, NOW, &[]).unwrap();
+    assert!(items.is_empty());
+    assert_eq!(first.urls.len(), 1);
+
+    let tags = json!([{"name":"old"},{"name":"v1"},{"name":"V1"}]);
+    let mut api = Fixture::one(tags.clone())
+        .access_error(404)
+        .repository(json!({"full_name":"team/project","has_releases":false}));
+    let (cursor, items) = scan_tags(src, &mut api, Some(&cursor), NOW, &[]).unwrap();
+    assert_eq!(api.urls.len(), 3);
+    assert_eq!(api.kinds[2], ResponseKind::Object);
+    assert_eq!(
+        api.urls[1].as_str(),
+        "https://example.org/forge/api/v1/repos/Team/Project/releases?draft=false&limit=10&page=1"
+    );
+    assert_eq!(
+        api.urls[2].as_str(),
+        "https://example.org/forge/api/v1/repos/Team/Project"
+    );
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|item| item.kind == Kind::Tag));
+    assert_eq!(items[0].id, "V1");
+    assert_eq!(items[1].id, "v1");
+
+    let mut again = Fixture::one(tags);
+    let (cursor, items) = scan_tags(src, &mut again, Some(&cursor), NOW, &[]).unwrap();
+    assert!(items.is_empty());
+    assert_eq!(again.urls.len(), 1);
+
+    // The repository can enable releases between checks.
+    let mut enabled = Fixture::one(json!([{"name":"v2"}]))
+        .page(json!([{"tag_name":"v2","published_at":OLD}]), false);
+    let (_, items) = scan_tags(src, &mut enabled, Some(&cursor), NOW, &[]).unwrap();
+    assert!(items.is_empty());
+    assert_eq!(enabled.urls.len(), 2);
+}
+
+#[test]
+fn forgejo_tag_checks_require_explicit_confirmation_from_the_same_repository() {
+    let cfg = accounts();
+    let src = source(&cfg, 1, Feed::Tags);
+    let mut state = State::default();
+    state.cursors.insert(src.key(), baseline(src));
+    let before = serde_json::to_value(&state).unwrap();
+    let new = || Fixture::one(json!([{"name":"v1"}])).access_error(404);
+    for mut api in [
+        new(),
+        new().access_error(404),
+        new().access_error(403),
+        new().repository(json!({"full_name":"a/b","has_releases":true})),
+        new().repository(json!({"full_name":"a/b"})),
+        new().repository(json!({"full_name":"a/b","has_releases":null})),
+        new().repository(json!({"full_name":"a/b","has_releases":"false"})),
+        new().repository(json!({"has_releases":false})),
+        new().repository(json!({"full_name":"PRIVATE/b","has_releases":false})),
+        new().repository(json!([{"full_name":"a/b","has_releases":false}])),
+    ] {
+        let mut report = Report::default();
+        report.scan(&mut state, src, &mut api, NOW, true);
+        assert_eq!(api.urls.len(), 3);
+        assert_eq!(report.errors.len(), 1);
+        assert!(!report.errors[0].contains("PRIVATE"));
+        assert!(report.items.is_empty());
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+    }
+
+    let mut retry = new().repository(json!({"full_name":"a/b","has_releases":false}));
+    let mut report = Report::default();
+    report.scan(&mut state, src, &mut retry, NOW, true);
+    assert!(report.errors.is_empty());
+    assert_eq!(report.items.len(), 1);
+    assert_eq!(report.items[0].id, "v1");
+}
+
+#[test]
+fn other_tag_and_release_errors_never_trigger_a_repository_lookup() {
+    let cfg = accounts();
+    let tags = || Fixture::one(json!([{"name":"v1"}]));
+    let missing = || Fixture::default().access_error(404);
+    let later = tags().page(json!([{"tag_name":"older","published_at":OLD}]), true);
+    for (index, feed, mut api, requests) in [
+        (0, Feed::Tags, tags().access_error(404), 2),
+        (2, Feed::Tags, tags().access_error(404), 2),
+        (1, Feed::Tags, missing(), 1),
+        (1, Feed::Releases, missing(), 1),
+        (1, Feed::Tags, tags().access_error(403), 2),
+        (1, Feed::Tags, tags(), 2),
+        (1, Feed::Tags, later.access_error(404), 3),
+    ] {
+        let src = source(&cfg, index, feed);
+        let mut state = State::default();
+        state.cursors.insert(src.key(), baseline(src));
+        let before = serde_json::to_value(&state).unwrap();
+        let mut report = Report::default();
+        report.scan(&mut state, src, &mut api, NOW + 60, true);
+        assert_eq!(api.urls.len(), requests);
+        assert_eq!(report.errors.len(), 1);
+        assert!(report.items.is_empty());
+        assert_eq!(serde_json::to_value(&state).unwrap(), before);
+    }
+}
+
+#[test]
+fn disabled_releases_finish_only_the_remaining_tags_in_a_saved_batch() {
+    let cfg = accounts();
+    let src = source(&cfg, 1, Feed::Tags);
+    let mut api = Fixture::one(json!([{"name":"published"},{"name":"pending"}]))
+        .page(json!([{"tag_name":"published","published_at":OLD}]), true);
+    for n in 2..=MAX_PAGES {
+        api = api.page(
+            json!([{"tag_name":format!("old{n}"),"published_at":OLD}]),
+            true,
+        );
+    }
+    let (cursor, items) = scan_tags(src, &mut api, Some(&baseline(src)), NOW, &[]).unwrap();
+    assert!(items.is_empty());
+    let mut state = State::default();
+    state.cursors.insert(src.key(), cursor);
+    let saved = serde_json::to_vec(&state).unwrap();
+    let mut restored = serde_json::from_slice(&saved).unwrap();
+
+    let mut unconfirmed = Fixture::default().access_error(404).repository(json!({}));
+    let mut report = Report::default();
+    report.scan(&mut restored, src, &mut unconfirmed, NOW + 60, true);
+    assert!(report.items.is_empty());
+    assert_eq!(report.errors.len(), 1);
+    assert_eq!(serde_json::to_vec(&restored).unwrap(), saved);
+
+    let mut disabled = Fixture::default()
+        .access_error(404)
+        .repository(json!({"full_name":"a/b","has_releases":false}));
+    let mut retry = Report::default();
+    retry.scan(&mut restored, src, &mut disabled, NOW + 120, true);
+    assert!(retry.errors.is_empty());
+    assert_eq!(retry.items.len(), 1);
+    assert_eq!(retry.items[0].id, "pending");
+    let Cursor::Tags(tags) = &restored.cursors[&src.key()] else {
+        panic!("expected a tag checkpoint");
+    };
+    assert!(tags.pending.is_empty() && tags.releases.is_none());
+}
+
+#[test]
 fn tag_lookup_failures_retain_the_checkpoint_and_never_announce_unknowns() {
     let cfg = accounts();
     let src = source(&cfg, 0, Feed::Tags);
@@ -1079,7 +1247,7 @@ fn github_commit_limit_produces_a_lower_bound() {
     let mut api = Fixture::default();
     for page in [0..100, 100..200, 200..250] {
         let rows = page.map(|i| json!({"sha":sha(i)})).collect();
-        api.pages.push_back(Page { rows, more: true });
+        api.pages.push_back(Ok(Page { rows, more: true }));
     }
     let (ids, truncated) = merge_commits(src, &mut api).unwrap();
     assert!(truncated);

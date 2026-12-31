@@ -133,11 +133,18 @@ When Forge Digest finds a published release for a tag, it skips the tag.
 Set `releases = false` to follow standalone tags without release alerts.
 Drafts and scheduled releases leave the tag eligible until publication.
 
-Tag checks need read access to both tags and releases, even with
-`releases = false`. Each check reads up to three tag pages. When new names
-need checking, Forge Digest reads up to 20 additional release pages per
-repository. A failed or incomplete lookup defers the batch until a later
-check. If the forge disables the release list, new tags stay unconfirmed.
+Each check reads up to three tag pages per repository. To distinguish new
+tags from published releases, Forge Digest reads up to 20 additional
+release pages. If the project offers a release list, you need read access
+to it even with `releases = false`.
+
+On Codeberg and other Forgejo sites, use `tags = true` and `releases = false`
+for projects that disable releases. If the first page of releases returns
+HTTP 404 during a tag check, Forge Digest makes one extra request for
+repository details. It treats the tags as standalone only if the repository
+path matches and `has_releases` is `false`. Otherwise, as with any failed
+or incomplete lookup, it retries on a later check. The separate release
+feed still reports an error if you leave it enabled.
 
 If a draft is published on a page already scanned, the resumed scan can
 miss that change and report the tag as standalone. With `releases = true`,

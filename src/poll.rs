@@ -161,7 +161,18 @@ fn visit_pages(
     let mut page = 1;
     let mut requests = 0;
     loop {
-        let response = source.page(client, page, since)?;
+        let response = match source.page(client, page, since) {
+            // Only a tag cross-check can finish this way. Never advance a
+            // release feed's checkpoint or ignore a failed later page.
+            Err(error)
+                if checking_releases
+                    && page == 1
+                    && source.releases_disabled(client, &error)? =>
+            {
+                return Ok(None);
+            }
+            result => result?,
+        };
         requests += 1;
         ensure!(
             !response.more || !response.rows.is_empty(),

@@ -108,9 +108,11 @@ the `repositories` line with:
 repositories = [{ path = "forgejo/forgejo", tags = true }]
 ```
 
-The initial tag scan is quiet. Add `commits = true` to follow the default
-branch or `notify = false` to keep this project's feed items in `check`
-and `list` without desktop popups.
+The initial tag scan is quiet. If a Codeberg or other Forgejo project has
+disabled releases, add `releases = false` alongside `tags = true`.
+
+Add `commits = true` to follow the default branch or `notify = false` to
+keep this project's feed items in `check` and `list` without desktop popups.
 
 See the [example config](examples/config.toml) for all three providers and
 the [reference](docs/reference.md#repository-settings) for repository

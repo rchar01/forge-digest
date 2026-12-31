@@ -10,6 +10,12 @@
 - Updated the [systemd installation examples](examples/README.md#start-at-login)
   to respect `XDG_CONFIG_HOME`.
 
+### Fixed
+
+- Fixed missing [standalone tag alerts](docs/reference.md#git-tags) on
+  Forgejo projects with releases disabled. If the release list returns
+  HTTP 404, Forge Digest checks the repository settings before announcing tags.
+
 ## 0.2.0 — 2026-12-31
 
 ### Added

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+You can now follow [Git tags](docs/reference.md#git-tags) on Codeberg and
+other Forgejo projects that disable releases. Set `tags = true` and
+`releases = false` for the project. Keep your existing checkpoint so the
+next check can pick up tags that a previous HTTP 404 blocked.
+
 The [JSON reference](docs/reference.md#json-output) now explains each
 activity kind and its ID in `forge-digest list --json`. If Forge Digest
 cannot read your inbox, follow the

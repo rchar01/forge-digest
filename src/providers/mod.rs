@@ -1,12 +1,12 @@
 mod parse;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use url::Url;
 
 use crate::config::{Account, Notifications, Provider};
-use crate::http::{Fetch, Page, ResponseKind};
+use crate::http::{AccessError, Fetch, Page, ResponseKind};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Feed {
@@ -66,7 +66,7 @@ impl Source<'_> {
         )
     }
 
-    fn endpoint(self) -> Url {
+    fn base_url(self) -> Url {
         let mut url = self.account.api.clone();
         let mut path = url.path_segments_mut().unwrap();
         path.pop_if_empty();
@@ -79,12 +79,37 @@ impl Source<'_> {
             }
         }
         drop(path);
+        url
+    }
+
+    fn endpoint(self) -> Url {
+        let mut url = self.base_url();
         match self.account.provider {
             Provider::Github => github(&mut url, self.feed),
             Provider::Forgejo => forgejo(&mut url, self.feed),
             Provider::Gitlab => gitlab(&mut url, self.feed),
         }
         url
+    }
+
+    pub fn releases_disabled(self, client: &mut impl Fetch, error: &anyhow::Error) -> Result<bool> {
+        // Forgejo also returns 404 for inaccessible repositories. Only trust
+        // an explicit setting from the same repository on the same account.
+        if self.account.provider != Provider::Forgejo
+            || !matches!(error.downcast_ref::<AccessError>(), Some(AccessError(404)))
+        {
+            return Ok(false);
+        }
+        let page = client
+            .get(self.base_url(), 1, ResponseKind::Object)
+            .context("checking Forgejo repository settings after HTTP 404 for releases")?;
+        let [repo] = page.rows.as_slice() else {
+            return Ok(false);
+        };
+        Ok(repo["has_releases"].as_bool() == Some(false)
+            && repo["full_name"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(self.repository)))
     }
 
     pub fn page(self, client: &mut impl Fetch, number: usize, since: Option<i64>) -> Result<Page> {
