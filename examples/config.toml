@@ -1,6 +1,7 @@
 # Public projects work without credentials. Replace these with your own picks.
 # For private access, choose pass_entry (one token line in Pass) or token_file
-# (a private plaintext file) per account. Add inbox only for account-wide activity.
+# (a private plaintext file) per account. With a credential and no repositories,
+# inbox defaults to true. Set inbox = false for repository feeds only.
 interval = 300           # seconds between watch checks; systemd sets its own delay
 
 [notifications]

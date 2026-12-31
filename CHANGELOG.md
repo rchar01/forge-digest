@@ -1,5 +1,15 @@
 # Forge Digest Changelog
 
+## Unreleased
+
+### Changed
+
+- Added a [feature overview](README.md#features) and documented JSON output,
+  state recovery and the limits of GitLab to-do updates, merge commit counts
+  and [Git tag checks](docs/reference.md#git-tags).
+- Updated the [systemd installation examples](examples/README.md#start-at-login)
+  to respect `XDG_CONFIG_HOME`.
+
 ## 0.2.0 — 2026-12-31
 
 ### Added

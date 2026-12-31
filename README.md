@@ -12,6 +12,28 @@ with `forge-digest list`.
 
 [Documentation](docs/reference.md) · [News](NEWS.md) · [Changelog](CHANGELOG.md) · [Artwork](assets/brand/README.md)
 
+## Features
+
+- **Repository feeds:** Follow new issues, releases and merged pull requests
+  (merge requests on GitLab). Opt in to
+  [standalone Git tags](docs/reference.md#git-tags).
+- **Commit counts:** Each digest counts commits shared by merged requests
+  once per repository. Track default-branch commits separately.
+- **Multiple accounts:** Follow public projects without credentials. Use
+  [Pass or a private token file](docs/reference.md#credentials) for private
+  projects and optional account inboxes, including mentions, review requests
+  and GitLab to-dos.
+- **Desktop notifications:** Group by account or repository.
+  [Choose feeds per project](docs/reference.md#repository-settings) and
+  mute popups while keeping items in your local inbox.
+- **Local inbox:** Read titles and links in the terminal. Use
+  [JSON output](docs/reference.md#json-output) for scripts,
+  [Waybar and Rofi](examples/README.md#waybar-and-rofi).
+- **Polling:** Check on demand, run `watch` or use a
+  [systemd user timer](examples/README.md#systemd-user-timer).
+  [Saved checkpoints](docs/reference.md#polling-and-failures) let scans
+  resume after restarts and rate limits.
+
 ## Requirements
 
 Building on Linux requires Bash, GNU Make and rootless Podman. The first
@@ -113,25 +135,31 @@ provider = "github"
 name = "private-github"
 pass_entry = "github/forge-digest"
 repositories = ["my-org/private-repo"]
+inbox = false
 ```
 
 If the key is locked, Forge Digest skips the account and retries next time.
 `inbox = true` adds **account-wide** activity, including other repositories.
+With a credential and no repositories, this is the default. Keep
+`inbox = false` to limit collection to the listed feeds.
 
 ## Commands
 
-With `~/.local/bin` on `PATH`:
+With `~/.local/bin` on `PATH`, run `forge-digest --help` for usage or
+`forge-digest --version` to check the installed version.
 
 | Command | Result |
 | --- | --- |
-| `forge-digest check` | Poll once and save new items. |
+| `forge-digest demo` | Preview a sample digest offline. Add `--notify` to test a popup. |
+| `forge-digest check` | Poll once, print a summary and save new items. |
 | `forge-digest watch` | Check now, then wait five minutes between checks by default. Stop with `Ctrl+C`. |
 | `forge-digest status` | Show the unread count and summary. |
 | `forge-digest list` | Show unread titles and links. |
 | `forge-digest clear` | Clear local items. Keep checkpoints and remote read status. |
 
-Use `--no-notify` with `check` or `watch` for terminal use. `status` and
-`list` support `--json` for tools like [Waybar and Rofi](examples/README.md#waybar-and-rofi).
+Use `--no-notify` with `check` or `watch` to suppress popups. `watch`
+prints nothing on successful checks. Read the inbox with `status` or
+`list`; both support `--json`.
 
 Choose **one schedule per inbox**:
 
@@ -144,6 +172,7 @@ Choose **one schedule per inbox**:
 Run these commands from the host:
 
 ```sh
+make help          # List all development commands
 make verify        # Formatting, Clippy, ShellCheck and offline tests
 make test-desktop  # Headless Mako and desktop example tests
 make dist          # Local Linux binary and SHA-256 checksum

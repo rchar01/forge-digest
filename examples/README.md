@@ -11,6 +11,7 @@ Choose **one schedule per inbox**. Both use the same credentials,
 checkpoints and unread items. Stop the current schedule and remove its
 startup command or disable its unit before switching. Run the installation
 commands below from the checkout. They replace units with the same names.
+If you set `XDG_CONFIG_HOME`, use the same value as your systemd user manager.
 
 ### Systemd User Timer
 
@@ -24,7 +25,7 @@ Install both units, then start the timer in a desktop session with a
 running notification daemon:
 
 ```sh
-install -Dm644 -t "$HOME/.config/systemd/user" \
+install -Dm644 -t "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" \
   examples/forge-digest-check.service examples/forge-digest-check.timer
 systemctl --user daemon-reload
 systemctl --user start forge-digest-check.timer
@@ -70,10 +71,12 @@ end)
 
 On desktops that manage `graphical-session.target`, you can have systemd
 supervise the same `watch` process with [forge-digest.service](forge-digest.service).
+The service restarts the watcher after 30 seconds if the process fails.
 Use this in place of a compositor startup command:
 
 ```sh
-install -Dm644 examples/forge-digest.service "$HOME/.config/systemd/user/forge-digest.service"
+install -Dm644 -t "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" \
+  examples/forge-digest.service
 systemctl --user daemon-reload
 systemctl --user enable --now forge-digest.service
 ```
@@ -89,8 +92,9 @@ systemctl --user disable --now forge-digest.service
 
 [waybar.jsonc](waybar.jsonc) defines `custom/forge-digest`. Merge the
 module into your Waybar configuration and add `"custom/forge-digest"` to a
-module list such as `modules-right`. It uses `jq` to turn the cached status
-into an unread count and tooltip. The module hides when the inbox is empty.
+module list such as `modules-right`. Every 15 seconds, it uses `jq` to turn
+the cached status into an unread count and tooltip. The module hides when
+the inbox is empty.
 
 The example's click action runs [forge-digest-rofi](forge-digest-rofi).
 Install the script from the project root:
@@ -100,9 +104,15 @@ install -Dm755 examples/forge-digest-rofi "$HOME/.local/bin/forge-digest-rofi"
 ```
 
 Ensure Waybar's `PATH` includes `~/.local/bin`, Bash, `jq`, `rofi` and
-`xdg-open`. The menu opens a selected item in your browser. Opening a link
-leaves the local inbox unchanged. Run `forge-digest clear` to clear the
-inbox when you have finished reading.
+`xdg-open`. You can also run `forge-digest-rofi` directly. The menu shows
+repository names even when you
+[group by account](../docs/reference.md#notifications).
+
+Selecting a row opens its saved link in your browser. If a direct link is
+unavailable, the link can lead to the repository or forge home page. The
+GitLab tag `new` opens the tags list because GitLab reserves that name for
+its tag creation form. Opening a link leaves the local inbox unchanged.
+Run `forge-digest clear` when you have finished reading.
 
 The bar and menu use the same local state as the CLI. Either schedule can
 collect new items. With a custom `--state-dir`, supply it to the status

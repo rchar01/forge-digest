@@ -18,6 +18,19 @@ The private state directory can contain repository names, titles and URLs.
 Removing an account leaves its unread items in place. Only one writer can
 update the inbox at a time; `list` and `status` remain available during checks.
 
+### State Permissions and Recovery
+
+Forge Digest creates the state directory and files on the first write.
+If you create or restore them yourself, use `0700` for the directory and
+`0600` for `state.json` and `write.lock`. You must own all three. Forge
+Digest rejects symlinks and group or public access to these paths.
+
+If you see `invalid state.json`, stop `watch` or the timer and keep a
+private copy of the state directory. `clear` refuses to overwrite an
+unreadable inbox. Restore a known good backup, or choose a fresh
+`--state-dir` to leave the original files untouched. A fresh directory
+starts with an empty inbox and quiet first checks.
+
 ## Configuration
 
 The [example TOML](../examples/config.toml) shows the defaults. Set `interval`
@@ -38,8 +51,13 @@ seconds (60–86400, default 300). The systemd timer uses `OnUnitInactiveSec`.
 | `mentions` | `true` | Set to `false` to filter inbox items identified as mentions. |
 
 Popups omit titles and show up to three groups plus the number remaining.
-`status` shows all unread groups. GitHub reports a thread reason and GitLab
-reports a to-do action. Forgejo supplies no mention reason, so its threads
+`status` shows all unread groups. `group_by` also controls the `check`
+summary, text `list` headings and the `status` summary used by Waybar.
+`list --json` retains repository names, so they remain visible in Rofi.
+
+GitHub thread reasons and GitLab to-do actions distinguish mentions and
+review requests. `mentions = false` filters new mentions only. Review
+requests still appear. Forgejo supplies no mention reason, so its threads
 appear as notifications.
 
 ### Accounts
@@ -60,16 +78,22 @@ inbox = true
 | Key | How to set it |
 | --- | --- |
 | `provider` | `github`, `forgejo` or `gitlab`. |
-| `url` | HTTPS web URL including any installation prefix. Required for Forgejo and self-hosted sites. GitHub and GitLab default to their public sites. Forge Digest adds the API path. |
+| `url` | HTTPS web URL including any installation prefix. Required for Forgejo and self-hosted sites. GitHub and GitLab default to their public sites. |
 | `name` | Defaults to the hostname. Give each account a unique, stable name, including when rotating tokens. Use up to 100 ASCII letters, digits, dots, dashes or underscores. |
 | `repositories` | List `owner/repo` paths or [inline tables](#repository-settings). Include all subgroups in GitLab paths. Omit for an inbox-only account. |
 | `inbox` | Collect the **whole account inbox**, including projects outside `repositories`. Requires a credential. Defaults to off with selected repositories and on with only a credential. |
 | `pass_entry` or `token_file` | Choose one credential source per private account. Public repositories need neither. |
 
+Each account needs at least one enabled repository feed or an active
+inbox. For repository feeds only, set `inbox = false` explicitly. With
+that setting, removing the last repository causes a configuration error.
+
 ### Repository Settings
 
-You can mix path strings and inline tables in one account. List each path
-once per account, even if the spelling differs only in case:
+Use ASCII letters, digits, dots, dashes and underscores in each part of a
+repository path. Empty parts, `.` and `..` are invalid. List each path once
+per account, even if the spelling differs only in case. You can mix path
+strings and inline tables:
 
 ```toml
 repositories = [
@@ -105,16 +129,19 @@ seen during that scan also become part of the baseline. Afterward, a new
 name can trigger an alert even when it points to an old commit. Moving,
 deleting or recreating a known name produces no further tag alerts.
 
-If a tag already has a published release, only the release is eligible.
-With `releases = false`, you get standalone tags only. A draft or scheduled
-release leaves the tag eligible until publication. If you also follow
-releases, a later publication replaces the matching unread tag.
+When Forge Digest finds a published release for a tag, it skips the tag.
+Set `releases = false` to follow standalone tags without release alerts.
+Drafts and scheduled releases leave the tag eligible until publication.
 
 Tag checks need read access to both tags and releases, even with
 `releases = false`. Each check reads up to three tag pages. When new names
 need checking, Forge Digest reads up to 20 additional release pages per
 repository. A failed or incomplete lookup defers the batch until a later
-check.
+check. If the forge disables the release list, new tags stay unconfirmed.
+
+If a draft is published on a page already scanned, the resumed scan can
+miss that change and report the tag as standalone. With `releases = true`,
+a release collected later replaces the matching unread tag.
 
 The private checkpoint retains every observed tag name, including after
 `clear`. Its size grows with the number of names. Version 0.1.0 cannot
@@ -123,9 +150,14 @@ running that version.
 
 ## Credentials
 
-Review the configured URL before adding a token: it determines where the
-token goes. Forge Digest verifies HTTPS certificates, refuses redirects and
-uses only GET requests. Keep tokens out of URLs, TOML, history and the checkout.
+Review the configured URL before adding a token. For `https://github.com`,
+Forge Digest sends API requests to `https://api.github.com`. For other
+sites it adds the API path to the configured URL. Forge Digest verifies
+HTTPS certificates, refuses redirects and uses only GET requests.
+
+Keep tokens out of URLs, TOML, history and the checkout. For both Pass and
+token files, use one line of printable ASCII without spaces or notes. The
+entire input, including any trailing newline, must fit in 8,192 bytes.
 
 For authenticated accounts, the configuration must be a regular file. It
 and its parent directories must be owned by you or root, with no symlinks
@@ -145,8 +177,8 @@ accounts when the inbox and selected repositories need different tokens.
 
 ### Pass
 
-Use a dedicated [Pass](https://www.passwordstore.org/) entry containing one
-token line without spaces or notes. Specify the relative name without `.gpg`.
+Use a dedicated [Pass](https://www.passwordstore.org/) entry.
+Specify the relative name without `.gpg`.
 Use ASCII letters, digits, dots, underscores and dashes in slash-separated
 components. Avoid a leading dash, `.` or `..` components and sensitive names:
 the entry name appears in the configuration and the `pass` command line.
@@ -165,38 +197,63 @@ cache lifetime still applies.
 ### Plaintext Token Files
 
 `token_file = "~/.config/secrets/forge-digest/work"` selects a plaintext
-file. Use an absolute path or one starting with `~/`. Store one token on
-one line in a regular file you own (`0600`) inside a directory you own
-(`0700`). Forge Digest rereads it on each poll. Locking Pass leaves it readable.
+file. Use an absolute path or one starting with `~/`. Store the token in
+a regular file you own (`0600`) inside a directory you own (`0700`).
+Neither the file nor its immediate parent can be a symlink. Forge Digest
+rereads the file on each poll. Locking Pass leaves it readable.
 
 ## Reading the Digest
 
-- **Inbox:** An updated thread or pending GitLab to-do replaces its previous
-  local entry. The inbox and repository feeds can both report the same work.
+- **Inbox:** A newer GitHub or Forgejo thread update replaces its previous
+  local entry. Forge Digest tracks pending GitLab to-dos by creation time,
+  so editing the same to-do does not refresh its local copy. Reading an
+  item on the forge leaves it in the local inbox. The inbox and repository
+  feeds can both report the same work.
 - **Merges:** `3 merged (34 commits)` counts three requests and 34 distinct
   commit IDs across those requests in the repository. Squashing and rebasing
   can change what lands on the target branch. A `+` marks a lower bound.
   GitHub lists at most 250 commits per pull request. Forge Digest reads up
   to 20 pages per request and saves the merge even if a commit lookup fails.
+  Later checks do not retry failed lookups or fill in capped counts.
 - **Branch commits:** `commits = true` counts commits reachable from the new
   default-branch tip that were absent from the previous tip. This can include
   merged work and rewritten history after a force push.
 
-`status --json` returns `unread` and `summary`. `list --json` returns an array
-with `account`, `repository`, `kind`, `id`, `title` and `url`. For
-`kind: "tag"`, `id` is the case-sensitive Git tag name. For merges,
-`commits` is present when commit IDs are known and `truncated: true` marks
-an incomplete count.
-Both commands read local state only.
+### JSON Output
+
+Both commands read only local state:
+
+- `forge-digest status --json` returns an object with the unread count
+  (`unread`) and grouped text (`summary`).
+- `forge-digest list --json` returns an array of unread items. Each has
+  `account`, `repository`, `kind`, `id`, `title` and `url`. The repository
+  can be empty for an inbox item. IDs are strings, even for numeric identifiers.
+
+| `kind` | Activity | `id` |
+| --- | --- | --- |
+| `notification`, `mention`, `review` | Account notification, mention or review request | Thread or to-do ID |
+| `issue` | New issue | Issue number within the repository |
+| `merge` | Merged pull or merge request | Request number within the repository |
+| `release`, `tag` | Published release or standalone Git tag | Case-sensitive tag name or a fallback ID for a malformed release |
+| `commit` | Default-branch commit | Full commit ID |
+
+To match a release to its tag, compare `account`, `repository` and the
+case-sensitive `id`. Display titles are limited to 512 characters and may
+replace control characters with spaces.
+
+For merges, `commits` lists known commit IDs. `truncated: true` marks a
+lower bound or an unavailable count. Forge Digest sets this flag at
+GitHub's 250-commit limit, even if the request has exactly 250 commits.
+If the lookup fails, `commits` is absent.
 
 ## Polling and Failures
 
-Time windows overlap by five minutes. Each scan reads up to 20 pages and
-resumes on later checks. For tags and for GitHub and Forgejo release
-notifications, Forge Digest revisits the first page and rotates through
-older pages. Newly discovered tag names are checked together against
-published releases in a separate scan. Short-lived items, delayed updates
-and entries that move between pages can be missed.
+Time windows overlap by five minutes. Long feed scans resume on later
+checks in batches of up to 20 pages. For tags and for GitHub and Forgejo
+release notifications, Forge Digest revisits the first page and rotates
+through older pages. A separate scan checks new tag names against published
+releases. Short-lived items, delayed updates and entries that move between
+pages can be missed.
 
 | Symptom | What to do |
 | --- | --- |

@@ -1,5 +1,13 @@
 # Forge Digest News
 
+## Unreleased
+
+The [JSON reference](docs/reference.md#json-output) now explains each
+activity kind and its ID in `forge-digest list --json`. If Forge Digest
+cannot read your inbox, follow the
+[recovery steps](docs/reference.md#state-permissions-and-recovery) to
+preserve your local data.
+
 ## 0.2.0 — 2026-12-31
 
 **Before upgrading:** If an account lists the same repository with
